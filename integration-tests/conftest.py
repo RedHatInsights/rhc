@@ -9,6 +9,7 @@ import time
 import textwrap
 from contextlib import suppress
 from functools import lru_cache
+from pathlib import Path
 
 from rhc_selinux import avc_skips_for_test
 from utils.systemctl import is_unit_active, is_unit_enabled
@@ -20,6 +21,7 @@ from utils.constants import (
     MINIMAL_COLLECTOR_NAME,
     MINIMAL_SERVICE_UNIT,
     MINIMAL_TIMER_UNIT,
+    RHC_CONF_PATH,
     RHC_SERVER_SOCKET,
     TIMER_CACHE_DIR,
     YGGDRASIL_SERVICE_NAME,
@@ -317,10 +319,12 @@ def minimal_collector_with_timing():
     cache_path = os.path.join(cache_dir, f"{MINIMAL_COLLECTOR_ID}.json")
     last_finished_timestamp = int(time.time()) - 3600
     last_started_timestamp = last_finished_timestamp - 30
+    last_uploaded_timestamp = last_finished_timestamp + 5
 
     cache_content = {
         "last_started": {"timestamp": last_started_timestamp},
         "last_finished": {"timestamp": last_finished_timestamp, "exit_code": 0},
+        "last_upload": {"timestamp": last_uploaded_timestamp, "exit_code": 0},
     }
     with open(cache_path, "w") as f:
         json.dump(cache_content, f)
@@ -337,6 +341,8 @@ def minimal_collector_with_timing():
         "config_path": MINIMAL_COLLECTOR_CONFIG_PATH,
         "cache_path": cache_path,
         "last_run": last_finished_timestamp,
+        "last_uploaded": last_uploaded_timestamp,
+        "upload_exit_code": 0,
     }
 
     subprocess.run(
@@ -359,15 +365,22 @@ def minimal_collector_timer_cache():
 
     cache_path = os.path.join(cache_dir, f"{MINIMAL_COLLECTOR_ID}.json")
     last_run_timestamp = int(time.time()) - 3600
+    last_uploaded_timestamp = last_run_timestamp + 5
 
     cache_content = {
         "last_started": {"timestamp": last_run_timestamp - 30},
         "last_finished": {"timestamp": last_run_timestamp, "exit_code": 0},
+        "last_upload": {"timestamp": last_uploaded_timestamp, "exit_code": 0},
     }
     with open(cache_path, "w") as f:
         json.dump(cache_content, f)
 
-    yield {"path": cache_path, "last_run": last_run_timestamp}
+    yield {
+        "path": cache_path,
+        "last_run": last_run_timestamp,
+        "last_uploaded": last_uploaded_timestamp,
+        "upload_exit_code": 0,
+    }
 
     if os.path.exists(cache_path):
         os.remove(cache_path)
@@ -498,6 +511,98 @@ def missing_minimal_collector_executable(writable_collector_dirs):
             if os.path.exists(bin_path):
                 os.remove(bin_path)
             os.rename(backup_path, bin_path)
+
+
+@pytest.fixture
+def succeeding_minimal_collector_executable(writable_collector_dirs):
+    """Replace com.redhat.minimal executable with one that always succeeds."""
+    bin_path = os.path.join(COLLECTOR_BIN_DIR, MINIMAL_COLLECTOR_ID)
+    backup_path = bin_path + ".bak"
+    script = textwrap.dedent("""\
+        #!/bin/bash
+        if [ "$1" = "collect" ]; then
+            echo '{"mock": "collected"}' > collected.json
+            exit 0
+        fi
+        echo "usage: $0 collect" >&2
+        exit 64
+    """)
+
+    if os.path.exists(backup_path):
+        if os.path.exists(bin_path):
+            os.remove(bin_path)
+        os.rename(backup_path, bin_path)
+
+    os.rename(bin_path, backup_path)
+    try:
+        with open(bin_path, "w") as f:
+            f.write(script)
+        os.chmod(bin_path, 0o755)
+        yield
+    finally:
+        if os.path.exists(backup_path):
+            if os.path.exists(bin_path):
+                os.remove(bin_path)
+            os.rename(backup_path, bin_path)
+
+
+# Address no process can listen on, so an upload attempt fails immediately.
+FAILING_INGRESS_URI = "https://127.0.0.1:1/api/ingress/v1/upload"
+
+
+def _with_ingress_uri(config, uri):
+    """
+    Return ``config`` with the ingress upload uri set to ``uri``.
+
+    Only the uri line is patched, every other setting of the configuration file
+    is kept as the package shipped it, so settings added in the future are still
+    exercised by tests that run against a patched configuration. The uri can be
+    commented out, already set, or the whole section can be missing.
+    """
+    patched = []
+    in_section = False
+    uri_set = False
+
+    for line in config.splitlines(keepends=True):
+        stripped = line.strip()
+        setting = stripped.lstrip("#").strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_section and not uri_set:
+                patched.append(f'uri = "{uri}"\n')
+                uri_set = True
+            in_section = stripped == "[api.insights.ingress]"
+        elif in_section and not uri_set and setting.startswith("uri ="):
+            patched.append(f'uri = "{uri}"\n')
+            uri_set = True
+            continue
+        patched.append(line)
+
+    if in_section and not uri_set:
+        patched.append(f'uri = "{uri}"\n')
+        uri_set = True
+    if not uri_set:
+        patched.append(f'\n[api.insights.ingress]\nuri = "{uri}"\n')
+
+    return "".join(patched)
+
+
+@pytest.fixture
+def failing_upload_ingress():
+    """
+    Point the ingress upload endpoint at a closed port, so that a collection run
+    succeeds locally and its upload fails deterministically.
+
+    Only the ingress uri is patched, the rest of the configuration file is left
+    as the package ships it. The file is rewritten in place, which keeps its
+    inode and therefore its SELinux label, and restored after the test.
+    """
+    rhc_conf_path = Path(RHC_CONF_PATH)
+    original = rhc_conf_path.read_text()
+    try:
+        rhc_conf_path.write_text(_with_ingress_uri(original, FAILING_INGRESS_URI))
+        yield
+    finally:
+        rhc_conf_path.write_text(original)
 
 
 @pytest.fixture
