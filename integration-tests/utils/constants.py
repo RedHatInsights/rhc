@@ -11,6 +11,8 @@ To add a new feature:
 3. Tests will automatically include the new feature in parameterized tests.
 """
 
+from pathlib import Path
+
 # ---------------------------------------------------------------------------
 # Filesystem paths
 # ---------------------------------------------------------------------------
@@ -18,12 +20,17 @@ RHC_COLLECTOR = "/usr/libexec/rhc/rhc-collector"
 TIMER_CACHE_DIR = "/var/cache/rhc/collectors"
 COLLECTOR_CONFIG_DIR = "/usr/lib/rhc/collectors"
 COLLECTOR_BIN_DIR = "/usr/libexec/rhc/collectors"
-RHC_CONF_PATH = "/etc/rhc/rhc.conf"
 LOG_FILE_PATH = "/var/log/rhc/rhc.log"
 LOGROTATE_CONFIG_PATH = "/etc/logrotate.d/rhc"
 CONNECT_FEATURES_PREFS_PATH = "/var/lib/rhc/rhc-connect-features-prefs.json"
 REDHAT_REPO_FILE = "/etc/yum.repos.d/redhat.repo"
 COMPLETION_SCRIPT = "/usr/share/bash-completion/completions/rhc"
+RHC_CONF_PATH = "/etc/rhc/rhc.conf"
+RHSM_CONF_PATH = "/etc/rhsm/rhsm.conf"
+INSIGHTS_CLIENT_CONF_PATH = "/etc/insights-client/insights-client.conf"
+PACKAGED_RHC_CONF_PATH = Path(__file__).resolve().parents[2] / "data" / "config" / "rhc.conf"
+RHC_CONF_EXPECTED_MODE = 0o640
+RHC_CONF_SELINUX_TYPE = "etc_t"
 
 # ---------------------------------------------------------------------------
 # Varlink
@@ -78,6 +85,60 @@ EXIT_CODE_USAGE = 64
 EXIT_CODE_DATA_FORMAT = 65
 EXIT_CODE_UNAVAILABLE = 69
 EXIT_CODE_SOFTWARE = 70
+
+# ---------------------------------------------------------------------------
+# Configuration integration tests
+# ---------------------------------------------------------------------------
+DEFAULT_SUBSCRIPTIONS_URI = "https://subscription.rhsm.redhat.com/subscription"
+DEFAULT_RPM_CONTENT_URI = "https://cdn.redhat.com"
+DEFAULT_INSIGHTS_INGRESS_URI = "https://cert.console.redhat.com/api/ingress/v1/upload"
+DEFAULT_INSIGHTS_INVENTORY_URI = "https://cert.console.redhat.com/api/inventory/v1/hosts"
+STAGE_INSIGHTS_INGRESS_URI = "https://cert.console.stage.redhat.com/api/ingress/v1/upload"
+HOSTED_SUBSCRIPTION_HOSTNAME = "subscription.rhsm.redhat.com"
+STAGE_SUBSCRIPTION_HOSTNAME = "subscription.rhsm.stage.redhat.com"
+SATELLITE_HOSTNAME = "satellite.example.com"
+SATELLITE_SUBSCRIPTIONS_URI = "https://satellite.example.com/subscription"
+SATELLITE_RPM_CONTENT_URI = "https://satellite.example.com/pulp/content"
+SATELLITE_INSIGHTS_INGRESS_URI = (
+    "https://satellite.example.com/redhat_access/r/insights/platform/ingress/v1/upload"
+)
+SATELLITE_INSIGHTS_INVENTORY_URI = (
+    "https://satellite.example.com/redhat_access/r/insights/platform/inventory/v1"
+)
+CUSTOM_INSIGHTS_INVENTORY_URI = "https://inventory.example.com/api/v1/hosts"
+CUSTOM_INSIGHTS_INGRESS_URI = "https://custom.example.com:8443/upload?target=custom"
+RHSM_CA_DIR = "/etc/rhsm/ca/"
+HOSTED_CA_CERT_NAME = "redhat-uep.pem"
+SATELLITE_CA_CERT_NAME = "katello-server-ca.pem"
+SATELLITE_CA_PATH = Path(RHSM_CA_DIR) / SATELLITE_CA_CERT_NAME
+SATELLITE_CA_DIR = str(SATELLITE_CA_PATH.parent) + "/"
+RPM_CONTENT_CA_SENTINEL_PATH = f"{RHSM_CA_DIR}rpm-content-must-not-win.pem"
+RHSM_DIRECT_CA_PATH = "/opt/rhsm/ca/direct-ca.pem"
+RHSM_BASE_CA_DIR = "/opt/rhsm"
+RHSM_INTERPOLATED_CA_DIR = f"{RHSM_BASE_CA_DIR}/ca"
+RHSM_INTERPOLATED_CA_PATH = f"{RHSM_INTERPOLATED_CA_DIR}/katello-server-ca.pem"
+RHSM_LITERAL_PROXY_USER = "proxy#user"
+RHSM_LITERAL_PROXY_PASSWORD = "semi;colon#tail"
+RHSM_LITERAL_NO_PROXY = "localhost;example.com"
+TEST_PROXY_URI = "https://proxy.example.com:3128"
+TEST_PROXY_HOST = "proxy.example.com"
+TEST_PROXY_PORT = "3128"
+TEST_RHSM_PROXY_URI = "https://proxy.example.com:8443"
+TEST_RHSM_PROXY_HOST = "proxy.example.com"
+TEST_RHSM_PROXY_PORT = "8443"
+LEGACY_RHSM_PROXY_URI = "http://legacy-proxy.example.com:3128"
+LEGACY_RHSM_PROXY_HOST = "legacy-proxy.example.com"
+LEGACY_RHSM_PROXY_PORT = "3128"
+LEGACY_RHSM_PROXY_USERNAME = "legacy-proxy-user"
+LEGACY_RHSM_PROXY_PASSWORD = "legacy-proxy-password"
+LEGACY_RHSM_NO_PROXY = "localhost,.legacy.example.com"
+EXPLICIT_TEST_PROXY_URI = "http://explicit-proxy.example.com:8080"
+TEST_PROXY_USERNAME = "proxy#user"
+TEST_PROXY_PASSWORD = "semi;colon"
+TEST_PROXY_NO_PROXY = "localhost,.example.com"
+INVALID_PROXY_URI = "http://proxy.example.invalid:bad port"
+INVALID_PROXY_USERNAME = "rhc-proxy-user-must-not-leak"
+INVALID_PROXY_PASSWORD = "rhc-proxy-password-must-not-leak"
 
 # ---------------------------------------------------------------------------
 # Mock collector exit code
