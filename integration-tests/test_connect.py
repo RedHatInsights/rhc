@@ -17,6 +17,7 @@ from itertools import combinations
 import subprocess
 
 from utils import (
+    allow_proxy_port_for_selinux,
     yggdrasil_service_is_active,
     prepare_args_for_connect,
     configure_proxy_rhsm,
@@ -499,23 +500,30 @@ def test_connect_proxy(
     with contextlib.suppress(Exception):
         rhc.disconnect()
 
-    # Configure proxy in rhsm.conf
-    proxy_url = configure_proxy_rhsm(subman, test_config, auth_proxy=auth_proxy)
+    proxy_port_key = "auth_proxy.port" if auth_proxy else "noauth_proxy.port"
+    proxy_port = str(test_config.get(proxy_port_key))
+    with allow_proxy_port_for_selinux(proxy_port):
+        # Configure proxy in rhsm.conf
+        proxy_url = configure_proxy_rhsm(subman, test_config, auth_proxy=auth_proxy)
 
-    # Configure proxy in insights-client.conf
-    insights_client.config.proxy = proxy_url
-    insights_client.config.save()
+        # Configure proxy in insights-client.conf
+        insights_client.config.proxy = proxy_url
+        insights_client.config.save()
 
-    # Configure yggdrasil service proxy in systemd override file
-    yggdrasil_proxy_config(proxy_url)
+        # Configure yggdrasil service proxy in systemd override file
+        yggdrasil_proxy_config(proxy_url)
 
-    rhc.connect(
-        activationkey=test_config.get("candlepin.activation_keys")[0],
-        org=test_config.get("candlepin.org"),
-    )
-    # validate the connection
-    assert rhc.is_registered
-    assert yggdrasil_service_is_active()
+        try:
+            rhc.connect(
+                activationkey=test_config.get("candlepin.activation_keys")[0],
+                org=test_config.get("candlepin.org"),
+            )
+            # validate the connection
+            assert rhc.is_registered
+            assert yggdrasil_service_is_active()
+        finally:
+            with contextlib.suppress(Exception):
+                rhc.disconnect()
 
 
 @pytest.mark.tier1
