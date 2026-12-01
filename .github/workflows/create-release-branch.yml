@@ -38,10 +38,8 @@ jobs:
             exit 1
           fi
           sed -i -E "/^Version:/ s/[0-9]+\.[0-9]+\.[0-9]+/$RELEASE_VERSION/" rhc.spec
-          sed -i -E "/^project\(/ s/( version : ')[^']+/\1$RELEASE_VERSION/" meson.build
-          if [[ $(awk '/^Version:/ {print $2}' rhc.spec) != "$RELEASE_VERSION" ]] ||
-            ! grep -Fq " version : '$RELEASE_VERSION'" meson.build; then
-            echo "Failed to set version $RELEASE_VERSION in rhc.spec and meson.build." >&2
+          if [[ $(awk '/^Version:/ {print $2}' rhc.spec) != "$RELEASE_VERSION" ]]; then
+            echo "Failed to set version $RELEASE_VERSION in rhc.spec." >&2
             exit 1
           fi
           branch="bump-to-v$RELEASE_VERSION"
@@ -50,15 +48,14 @@ jobs:
           git push --force origin "HEAD:refs/heads/$branch"
           jq -n --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" \
             --arg sha "$sha" --arg message "chore: Release rhc-v$RELEASE_VERSION" \
-            --rawfile spec rhc.spec --rawfile meson meson.build '{
+            --rawfile spec rhc.spec '{
               query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { url } } }",
               variables: {input: {
                 branch: {repositoryNameWithOwner: $repo, branchName: $branch},
                 expectedHeadOid: $sha,
                 message: {headline: $message},
                 fileChanges: {additions: [
-                  {path: "rhc.spec", contents: ($spec | @base64)},
-                  {path: "meson.build", contents: ($meson | @base64)}
+                  {path: "rhc.spec", contents: ($spec | @base64)}
                 ]}
               }}
             }' | gh api graphql --input -
