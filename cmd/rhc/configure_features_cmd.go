@@ -234,6 +234,8 @@ func featuresEnableActionNotRegistered(_ context.Context, _ *cli.Command, target
 			fmt.Printf("During registration, '%s' will be enabled.\n", targetName)
 			cache.Set(target, true)
 			slog.Debug("enabling feature", "name", targetName)
+		} else {
+			fmt.Printf("Preference for '%s' is already enabled for registration.\n", targetName)
 		}
 	}
 
@@ -272,7 +274,7 @@ func featuresEnableActionRegistered(_ context.Context, _ *cli.Command, targetNam
 		case operations.EnableStatusEnabled:
 			fmt.Printf("Feature '%s' enabled.\n", targetName)
 		case operations.EnableStatusAlreadyEnabled:
-			slog.Debug("feature is already enabled", "feature", targetName)
+			fmt.Printf("Feature '%s' is already enabled.\n", targetName)
 		}
 	}
 
@@ -343,6 +345,8 @@ func featuresDisableActionNotRegistered(_ context.Context, _ *cli.Command, targe
 			fmt.Printf("During registration, '%s' will not be enabled.\n", targetName)
 			cache.Set(target, false)
 			slog.Debug("disabling feature", "name", targetName)
+		} else {
+			fmt.Printf("Preference for '%s' is already disabled for registration.\n", targetName)
 		}
 	}
 
@@ -381,7 +385,7 @@ func featuresDisableActionRegistered(_ context.Context, _ *cli.Command, targetNa
 		case operations.DisableStatusDisabled:
 			fmt.Printf("Feature '%s' disabled.\n", targetName)
 		case operations.DisableStatusAlreadyDisabled:
-			slog.Debug("feature is already disabled", "feature", targetName)
+			fmt.Printf("Feature '%s' is already disabled.\n", targetName)
 		}
 	}
 
