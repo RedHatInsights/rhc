@@ -100,7 +100,7 @@ files_read_etc_files(rhc_collector_t)
 rhsmcertd_read_config_files(rhc_collector_t)
 
 # --- Timer cache: /var/cache/rhc/collectors/*.json -------------------------
-# WriteTimerCache -> writeTimerToFile
+# updateTimerCache -> writeTimerCache -> writeTimerToFile
 manage_dirs_pattern(rhc_collector_t, rhc_cache_t, rhc_cache_t)
 manage_files_pattern(rhc_collector_t, rhc_cache_t, rhc_cache_t)
 
