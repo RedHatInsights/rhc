@@ -375,11 +375,11 @@ def test_configure_features_disable_after_connect(
     :tags: Tier 1
     :steps:
         1. Disconnect, then register the host.
-        2. Run ``rhc configure features disable analytics``.
+        2. Run ``rhc configure features disable analytics`` twice.
         3. Run ``rhc configure features status`` and verify live ``STATE`` values.
     :expectedresults:
         1. System is registered after connect.
-        2. Disable exits 0.
+        2. Both runs exit 0. The second reports that ``analytics`` is already disabled.
         3. ``content`` enabled; ``analytics`` and ``remote-management`` disabled.
     """
     with contextlib.suppress(Exception):
@@ -392,6 +392,9 @@ def test_configure_features_disable_after_connect(
 
     d = rhc.run("configure", "features", "disable", "analytics", check=False)
     assert d.returncode == 0, d.stderr
+    repeated = rhc.run("configure", "features", "disable", "analytics", check=False)
+    assert repeated.returncode == 0, repeated.stderr
+    assert repeated.stdout.strip() == "Feature 'analytics' is already disabled."
 
     st = rhc.run("configure", "features", "status", check=False)
     assert st.returncode == 0, st.stderr
@@ -418,13 +421,13 @@ def test_configure_features_enable_after_connect(
         1. Disconnect the host.
         2. Run ``rhc configure features disable analytics`` (preference cache).
         3. Run ``rhc connect`` with activation key.
-        4. Run ``rhc configure features enable analytics`` on the registered host.
+        4. Run ``rhc configure features enable analytics`` twice on the registered host.
         5. Run ``rhc configure features status`` and verify live ``STATE`` values.
     :expectedresults:
         1. Host is disconnected.
         2. Disable analytics exits 0.
         3. Connect exits 0; system is registered with analytics off from preferences.
-        4. Enable analytics exits 0.
+        4. Both runs exit 0. The second reports that ``analytics`` is already enabled.
         5. ``content`` and ``analytics`` enabled; ``remote-management`` still disabled.
     """
     with contextlib.suppress(Exception):
@@ -441,6 +444,9 @@ def test_configure_features_enable_after_connect(
 
     e = rhc.run("configure", "features", "enable", "analytics", check=False)
     assert e.returncode == 0, e.stderr
+    repeated = rhc.run("configure", "features", "enable", "analytics", check=False)
+    assert repeated.returncode == 0, repeated.stderr
+    assert repeated.stdout.strip() == "Feature 'analytics' is already enabled."
 
     st = rhc.run("configure", "features", "status", check=False)
     assert st.returncode == 0, st.stderr
@@ -508,7 +514,8 @@ def test_configure_features_enable_content_after_disable(rhc, status_format):
     :title: ``configure features enable content`` restores prefs after ``disable content``
     :description:
         On a disconnected host, disabling then re-enabling ``content`` updates the
-        preference cache; ``status`` (text or JSON) shows ``content`` on,
+        preference cache. Repeating enable reports that the preference is already
+        enabled. ``status`` (text or JSON) shows ``content`` on and
         ``remote-management`` still off until explicitly enabled.
     :parametrized: yes
     :tags: Tier 1
@@ -516,12 +523,14 @@ def test_configure_features_enable_content_after_disable(rhc, status_format):
         1. Disconnect the host.
         2. Run ``rhc configure features disable content``.
         3. Run ``rhc configure features enable content``.
-        4. Run ``rhc configure features status`` (text) or with ``--format json``.
+        4. Repeat ``rhc configure features enable content``.
+        5. Run ``rhc configure features status`` (text) or with ``--format json``.
     :expectedresults:
         1. Host is disconnected.
         2. Disable exits 0; preference file exists.
         3. Enable content exits 0.
-        4. ``content`` and ``analytics`` on; ``remote-management`` off (table
+        4. Repeated enable exits 0 and reports the already-enabled preference.
+        5. ``content`` and ``analytics`` on; ``remote-management`` off (table
            or JSON ``preference`` ``skip``).
     """
     with contextlib.suppress(Exception):
@@ -531,6 +540,12 @@ def test_configure_features_enable_content_after_disable(rhc, status_format):
     assert os.path.isfile(CONNECT_FEATURES_PREFS_PATH)
     e = rhc.run("configure", "features", "enable", "content", check=False)
     assert e.returncode == 0, e.stderr
+    repeated = rhc.run("configure", "features", "enable", "content", check=False)
+    assert repeated.returncode == 0, repeated.stderr
+    assert (
+        repeated.stdout.strip()
+        == "Preference for 'content' is already enabled for registration."
+    )
     if status_format == "text":
         st = rhc.run("configure", "features", "status", check=False)
         assert st.returncode == 0, st.stderr
@@ -662,8 +677,8 @@ def test_configure_features_disable_idempotent_json(rhc):
     :id: c3d4e5f6-7a8b-9c0d-1e2f-3a4b5c6d7e13
     :title: Repeated ``disable analytics`` yields same JSON status (idempotent)
     :description:
-        Running ``disable analytics`` twice on a disconnected host leaves JSON
-        status unchanged (no unintended preference drift).
+        Repeating ``disable analytics`` on a disconnected host reports that the
+        preference is already disabled and leaves JSON status unchanged.
     :tags: Tier 1
     :steps:
         1. Disconnect the host.
@@ -676,7 +691,7 @@ def test_configure_features_disable_idempotent_json(rhc):
         1. Host is disconnected.
         2. First disable exits 0.
         3. First JSON status is captured.
-        4. Second disable exits 0.
+        4. Second disable exits 0 and reports the already-disabled preference.
         5. Second JSON status is captured.
         6. First and second JSON are equal.
     """
@@ -691,9 +706,11 @@ def test_configure_features_disable_idempotent_json(rhc):
             "configure", "features", "status", "--format", "json", check=False
         ).stdout
     )
+    repeated = rhc.run("configure", "features", "disable", "analytics", check=False)
+    assert repeated.returncode == 0, repeated.stderr
     assert (
-        rhc.run("configure", "features", "disable", "analytics", check=False).returncode
-        == 0
+        repeated.stdout.strip()
+        == "Preference for 'analytics' is already disabled for registration."
     )
     b = json.loads(
         rhc.run(
