@@ -7,7 +7,7 @@ msgstr ""
 "Project-Id-Version: rhc\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-02-16 16:35+0100\n"
-"PO-Revision-Date: 2026-11-23 16:45+0000\n"
+"PO-Revision-Date: 2026-12-03 16:50+0000\n"
 "Last-Translator: Rihards Prieditis <rprieditis@gmail.com>\n"
 "Language-Team: Latvian <https://translate.fedoraproject.org/projects/rhc/rhc/"
 "lv/>\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n % 10 == 0 || n % 100 >= 11 && n % 100 <= "
 "19) ? 0 : ((n % 10 == 1 && n % 100 != 11) ? 1 : 2);\n"
-"X-Generator: Weblate 2026.11.2\n"
+"X-Generator: Weblate 2026.12\n"
 
 #: cmd/rhc/connect_cmd.go:83
 #, c-format
@@ -30,7 +30,7 @@ msgstr "%s[%v] Nevar savienoties ar Red Hat Subscription Management\n"
 
 #: cmd/rhc/connect_cmd.go:93
 msgid "%s[%v] Skipping generation of Red Hat repository file\n"
-msgstr "%s[%v] Izlaiž Red Hat repozitorija faila ģenerēšanu\n"
+msgstr "%s[%v] Izlaiž Red Hat repozitorija datnes ģenerēšanu\n"
 
 #: cmd/rhc/connect_cmd.go:100
 msgid "%s[%v] %s\n"
@@ -38,12 +38,12 @@ msgstr "%s[%v] %s\n"
 
 #: cmd/rhc/connect_cmd.go:104
 msgid "%s[%v] Content ... Red Hat repository file generated\n"
-msgstr "%s[%v] Saturs ... Red Hat repozitorija fails ģenerēts\n"
+msgstr "%s[%v] Saturs ... Red Hat repozitorija datne ģenerēta\n"
 
 #: cmd/rhc/connect_cmd.go:108
 #, c-format
 msgid "%s[ ] Content ... Red Hat repository file not generated\n"
-msgstr "%s[ ] Saturs ... Red Hat repozitorija fails nav ģenerēts\n"
+msgstr "%s[ ] Saturs ... Red Hat repozitorija datne nav ģenerēta\n"
 
 #: cmd/rhc/connect_cmd.go:120
 #, c-format
