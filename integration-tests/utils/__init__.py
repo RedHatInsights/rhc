@@ -5,9 +5,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import hashlib
+import logging
 from contextlib import suppress
 
 from utils.constants import OAUTH_DEFAULT_SCOPE, YGGDRASIL_SERVICE_NAME
+
+logger = logging.getLogger(__name__)
 
 
 def yggdrasil_service_is_active():
@@ -87,6 +91,16 @@ def prepare_args_for_connect(
 
     if content_template:
         args.extend(["--content-template", content_template])
+
+    logger.warning(
+        "DEBUG connect args: auth=%r org=%r key_fp=%s content_template=%r username=%r",
+        auth,
+        test_config.get("candlepin.org"),
+        [hashlib.sha256(k.encode()).hexdigest()[:12]
+         for k in (test_config.get("candlepin.activation_keys") or [])],
+        content_template,
+        test_config.get("candlepin.username"),
+    )
 
     return args
 
