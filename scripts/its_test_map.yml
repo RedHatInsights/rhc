@@ -59,6 +59,8 @@ rules:
       - "integration-tests/test_connect.py"
       - "integration-tests/test_status.py"
       - "integration-tests/test_logging.py"
+      - "integration-tests/test_rhsm_config.py"
+      - "integration-tests/test_rhc_conf.py"
 
   - id: disconnect-surface
     description: Disconnect command and user-facing status/logging behavior.
@@ -90,6 +92,7 @@ rules:
       - "integration-tests/test_configure_feature.py"
       - "integration-tests/test_connect.py"
       - "integration-tests/test_rhsm_config.py"
+      - "integration-tests/test_rhc_conf.py"
 
   - id: collector-surface
     description: Collector command, binary, and collector internals.

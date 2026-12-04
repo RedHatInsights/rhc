@@ -1,4 +1,5 @@
 import subprocess
+from contextlib import suppress
 
 
 def _get_selinux_mode():
@@ -22,3 +23,23 @@ def label_type(path):
     if len(context_parts) < 4:
         raise AssertionError(f"{path} has no SELinux type in context '{context}'")
     return context_parts[2]
+
+
+def allow_proxy_port_for_selinux(proxy_port):
+    """Label a test proxy port ``squid_port_t`` so rhc can connect under SELinux."""
+    with suppress(FileNotFoundError, subprocess.CalledProcessError):
+        subprocess.run(
+            [
+                "semanage",
+                "port",
+                "-a",
+                "-t",
+                "squid_port_t",
+                "-p",
+                "tcp",
+                str(proxy_port),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
