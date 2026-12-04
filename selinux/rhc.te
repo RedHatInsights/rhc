@@ -128,10 +128,19 @@ miscfiles_read_generic_certs(rhc_collector_t)
 
 # --- Outbound mTLS HTTPS to console.redhat.com / Satellite ----------------
 # UploadArchive -> http.Client.Do(POST)
+# Connections go either straight to the ingress endpoint (443/8443 are part of
+# http_port_t) or through the proxy configured in rhc.conf [http.proxy] or
+# rhsm.conf [server], so the common proxy ports must be reachable too:
+# squid_port_t covers 3128, http_cache_port_t covers 8080/8118/8123.
+# A proxy listening on any other port is still denied by SELinux; such a port
+# must be labelled into squid_port_t/http_cache_port_t first, e.g.
+#   semanage port -a -t squid_port_t -p tcp 8888
 allow rhc_collector_t self:tcp_socket create_stream_socket_perms;
 corenet_tcp_sendrecv_generic_if(rhc_collector_t)
 corenet_tcp_sendrecv_generic_node(rhc_collector_t)
 corenet_tcp_connect_http_port(rhc_collector_t)
+corenet_tcp_connect_squid_port(rhc_collector_t)
+corenet_tcp_connect_http_cache_port(rhc_collector_t)
 
 # DNS resolution for ingress hostname
 #   Go net.Dial -> getaddrinfo / pure-Go resolver
