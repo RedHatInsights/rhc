@@ -45,6 +45,27 @@ type ServiceConfig struct {
 	TLSVerify bool
 	// Timeouts are the HTTP timeouts applied to the upload client.
 	Timeouts httpapi.Timeouts
+	// Proxy is the forward proxy the upload client must use. An empty URI
+	// means no proxy is configured and the environment is consulted.
+	Proxy httpapi.Proxy
+}
+
+// NewServiceConfig builds the upload configuration from rhc's effective
+// configuration, so the resolved ingress endpoint and the proxy configured in
+// rhc.conf or rhsm.conf both reach the upload client.
+func NewServiceConfig(cfg *rhcconf.Config) ServiceConfig {
+	return ServiceConfig{
+		URL:        cfg.InsightsIngress.URI,
+		CACertPath: cfg.InsightsIngress.CAPath,
+		TLSVerify:  cfg.InsightsIngress.TLSVerify,
+		Timeouts:   cfg.HTTPTimeouts,
+		Proxy: httpapi.Proxy{
+			URI:      cfg.Proxy.URI,
+			User:     cfg.Proxy.User,
+			Password: cfg.Proxy.Password,
+			NoProxy:  cfg.Proxy.NoProxy,
+		},
+	}
 }
 
 // UploadArchive uploads an archive file to the Red Hat Hybrid Cloud Console.
@@ -62,7 +83,10 @@ func UploadArchive(archive ArchiveDto, config ServiceConfig, userAgent string) e
 	if err != nil {
 		return err
 	}
-	client := httpapi.NewHTTPClient(tlsConfig, config.Timeouts)
+	client, err := httpapi.NewHTTPClient(tlsConfig, config.Timeouts, config.Proxy)
+	if err != nil {
+		return err
+	}
 	req, err := createUploadRequest(formData, config, userAgent)
 	if err != nil {
 		return err

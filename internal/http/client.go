@@ -19,10 +19,19 @@ type Timeouts struct {
 }
 
 // NewHTTPClient returns an HTTP client configured with the given TLS
-// configuration and timeouts for secure uploads.
-func NewHTTPClient(tlsConfig *tls.Config, timeouts Timeouts) *http.Client {
+// configuration, timeouts, and forward proxy for secure uploads.
+//
+// An invalid proxy is an error rather than a silently ignored setting: falling
+// back to a direct connection would bypass the proxy the administrator
+// configured, which is exactly the failure this client must not hide.
+func NewHTTPClient(tlsConfig *tls.Config, timeouts Timeouts, proxy Proxy) (*http.Client, error) {
+	proxyFunc, err := proxy.transportProxy()
+	if err != nil {
+		return nil, err
+	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = tlsConfig.Clone()
+	transport.Proxy = proxyFunc
 	transport.DialContext = (&net.Dialer{
 		Timeout:   timeouts.Connect,
 		KeepAlive: 30 * time.Second,
@@ -31,5 +40,5 @@ func NewHTTPClient(tlsConfig *tls.Config, timeouts Timeouts) *http.Client {
 	return &http.Client{
 		Timeout:   timeouts.Request,
 		Transport: transport,
-	}
+	}, nil
 }
