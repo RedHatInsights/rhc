@@ -1,0 +1,73 @@
+name: ITS Selection
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  its-select:
+    name: "ITS select (selection report)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install selector dependencies
+        run: python -m pip install --upgrade pip pyyaml
+
+      - name: Lint the ITS map
+        run: python scripts/its_lint_map.py
+
+      - name: Resolve base and head refs
+        id: refs
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE_REF="${{ github.event.pull_request.base.sha }}"
+            HEAD_REF="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE_REF="$(git merge-base HEAD origin/main)"
+            HEAD_REF="$(git rev-parse HEAD)"
+          fi
+          echo "base=${BASE_REF}" >> "${GITHUB_OUTPUT}"
+          echo "head=${HEAD_REF}" >> "${GITHUB_OUTPUT}"
+
+      - name: Run ITS selector
+        env:
+          BASE_REF: ${{ steps.refs.outputs.base }}
+          HEAD_REF: ${{ steps.refs.outputs.head }}
+        run: |
+          python scripts/its_graph.py \
+            --base "${BASE_REF}" \
+            --head "${HEAD_REF}" \
+            --map-file "scripts/its_test_map.yml" \
+            --output-json "its-selection.json" \
+            --summary-md "its-summary.md"
+
+      - name: Upload selection artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: its-selection
+          path: |
+            its-selection.json
+            its-summary.md
+
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f its-summary.md ]; then
+            cat its-summary.md >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "ITS selector did not produce a summary (see the selector step log)." >> "${GITHUB_STEP_SUMMARY}"
+          fi

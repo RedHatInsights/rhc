@@ -187,11 +187,69 @@ if [[ "${ENV_FOR_DYNACONF:-}" = "testing" ]]; then
   set -x
 fi
 
-pytest --junit-xml=./junit.xml -v integration-tests
+# --- ITS: integration test selection ---------------------------------------
+# Runs only the integration test files selected for this change
+# (its-selection.json, copied to the tmt plan data next to junit.xml).
+# The full suite runs after every merge to main (Packit commit-trigger
+# jobs), and fallback triggers (go.mod, conftest, utils, systemtest,
+# selinux, non-test integration-tests changes) always request a full run.
+# UPSTREAM ONLY: the whole block no-ops outside GitHub checkouts, so
+# downstream (gating, dist-git, compose) always runs the full suite.
+# NOTE: runs after the venv is active — the selector imports pyyaml from
+# the venv (the guest's system python has neither pyyaml nor a Go
+# toolchain; the import graph is parsed from the Go sources in-tree).
+ITS_PYTEST_TARGET="integration-tests"
+ITS_REMOTE="$(git remote get-url origin 2>/dev/null || true)"
+if [[ "${PIN_TESTS_TO_RPM:-}" != "1" && -z "${TEST_RPMS:-}" ]] \
+   && command -v git >/dev/null 2>&1 \
+   && git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+   && [[ -f scripts/its_graph.py && -f scripts/its_test_map.yml ]] \
+   && [[ "${ITS_REMOTE}" == *github.com* ]]; then
+  ITS_BASE="$(git merge-base HEAD origin/main 2>/dev/null || true)"
+  if [[ -z "${ITS_BASE}" ]]; then
+    git fetch --quiet origin main >/dev/null 2>&1 || true
+    ITS_BASE="$(git merge-base HEAD origin/main 2>/dev/null || true)"
+  fi
+  if [[ -n "${ITS_BASE}" ]]; then
+    if python3 scripts/its_graph.py \
+        --base "${ITS_BASE}" --head HEAD \
+        --map-file scripts/its_test_map.yml \
+        --output-json ./its-selection.json >/dev/null 2>&1; then
+      ITS_SELECTED_COUNT="$(python3 -c "import json; d = json.load(open('its-selection.json')); print(len(d.get('selected_pytest_files') or []) or 'all')")"
+      if [[ "${FORCE_FULL_INTEGRATION:-}" != "1" ]]; then
+        ITS_PYTEST_TARGET="$(python3 - <<'PY'
+import json
+
+with open("its-selection.json", encoding="utf-8") as file:
+    data = json.load(file)
+
+if data.get("run_full_integration"):
+    print("integration-tests")
+else:
+    files = data.get("selected_pytest_files") or []
+    print(" ".join(files) if files else "integration-tests")
+PY
+)"
+      fi
+      echo "ITS: running ${ITS_SELECTED_COUNT} selected test file(s)"
+    else
+      echo "ITS: selector failed; running the full suite"
+    fi
+  else
+    echo "ITS: no merge-base against origin/main; running the full suite"
+  fi
+else
+  echo "ITS: not an upstream checkout (or gating/pinned); running the full suite"
+fi
+# ---------------------------------------------------------------------------
+
+pytest --junit-xml=./junit.xml -v ${ITS_PYTEST_TARGET}
 retval=$?
 
 if [ -d "${TMT_PLAN_DATA:-}" ]; then
   cp ./junit.xml "$TMT_PLAN_DATA/junit.xml"
+  # Record what ITS selected for this run.
+  [[ -f its-selection.json ]] && cp ./its-selection.json "$TMT_PLAN_DATA/"
   cp -r ./artifacts "$TMT_PLAN_DATA/"
 fi
 
