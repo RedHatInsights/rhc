@@ -1,6 +1,7 @@
+import json
 import os
 
-from behave import given, step
+from behave import given, step, then
 import behave.runner
 
 from constants import RELEASEVER_FILE, DEFAULT_PRODUCT_CERT_DIR, PRODUCT_CERT_DIR
@@ -80,3 +81,66 @@ def step_impl(context: behave.runner.Context):
     """
     assert os.path.exists(PRODUCT_CERT_DIR), f"Directory {PRODUCT_CERT_DIR} does not exist"
     assert len(os.listdir(PRODUCT_CERT_DIR)) == 0, f"Directory {PRODUCT_CERT_DIR} is not empty"
+
+
+@step("available releases list is not empty")
+@then("available releases list is not empty")
+def step_impl(context: behave.runner.Context):
+    """
+    Verify that GetAvailableReleases returned a non-empty list of releases.
+    The testing candlepin container now provides releases for Fedora 45, 46,
+    etc., so an empty list is no longer expected when a product certificate
+    is installed.
+    :param context: behave context
+    :return: None
+    """
+    try:
+        result = json.loads(context.cmd_stdout)
+    except json.JSONDecodeError as e:
+        raise AssertionError(f"Failed to decode JSON {context.cmd_stdout!r}: {e}")
+    assert "releases" in result, f"Response missing 'releases' key: {result}"
+    releases = result["releases"]
+    assert isinstance(releases, list), f"Expected 'releases' to be a list, got {type(releases).__name__}: {releases}"
+    assert len(releases) > 0, f"Expected non-empty releases list, got {releases}"
+
+
+@step("available releases contains release for the system")
+@then("available releases contains release for the system")
+def step_impl(context: behave.runner.Context):
+    """
+    Verify that GetAvailableReleases response contains the release matching
+    the current system's VERSION_ID from /etc/os-release. This avoids hardcoding
+    a distribution-specific release (e.g. "45") which would fail on other
+    Fedora/RHEL versions.
+    :param context: behave context
+    :return: None
+    """
+    # Read VERSION_ID from /etc/os-release (same parsing as fixtures.py)
+    os_info = {}
+    try:
+        with open("/etc/os-release", "r") as f:
+            for line in f:
+                line = line.strip()
+                if "=" in line:
+                    key, value = line.split("=", 1)
+                    os_info[key] = value.strip('"').strip("'")
+    except FileNotFoundError as e:
+        raise AssertionError(f"Failed to read /etc/os-release: {e}")
+
+    version_id = os_info.get("VERSION_ID")
+    assert version_id, f"VERSION_ID not found in /etc/os-release: {os_info}"
+
+    # Use only the major version (e.g. "10.4" -> "10")
+    major_version = version_id.split(".", 1)[0]
+
+    try:
+        result = json.loads(context.cmd_stdout)
+    except json.JSONDecodeError as e:
+        raise AssertionError(f"Failed to decode JSON {context.cmd_stdout!r}: {e}")
+    assert "releases" in result, f"Response missing 'releases' key: {result}"
+    releases = result["releases"]
+    assert isinstance(releases, list), f"Expected 'releases' to be a list, got {type(releases).__name__}: {releases}"
+    assert major_version in releases, (
+        f"Expected release '{major_version}' (VERSION_ID from /etc/os-release) "
+        f"not found in releases list {releases}. OS info: {os_info}"
+    )

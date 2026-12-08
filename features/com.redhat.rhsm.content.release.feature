@@ -118,7 +118,7 @@ Feature: The Varlink interface com.redhat.rhsm.content.release
     And releasever file does not exists
 
 
-  # Scenarios for registered systems. Given organization does not contain any product with release
+  # Scenarios for registered systems
 
   Scenario: Download() method returns empty release
     Given system is registered against candlepin server
@@ -146,15 +146,14 @@ Feature: The Varlink interface com.redhat.rhsm.content.release
       """
 
   @fixture.default_product_cert_is_installed
-  Scenario: GetAvailableReleases() method returns empty list on system without any product certificate
+  Scenario: GetAvailableReleases() method returns non-empty list on system with product certificate
     Given system is registered against candlepin server
     When varlink method is called
       | method               | interface                               | arguments |
       | GetAvailableReleases | com.redhat.rhsm.testing.content.release | '{}'      |
-    Then varlink method returns
-      """
-      {"releases":[]}
-      """
+    Then method call was successful
+    And available releases list is not empty
+    And available releases contains release for the system
 
 
   Scenario: SetRelease() method set release and UnsetRelease() unset the release on registered system
