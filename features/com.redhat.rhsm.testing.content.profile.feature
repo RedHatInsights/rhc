@@ -7,13 +7,6 @@ Feature: The Varlink interface com.redhat.rhsm.testing.content.profile
   only logs failures. The candlepin server has to support the combined
   profile upload, otherwise the ProfileNotSupported error is raised.
 
-  # The community candlepin container used by CI does not implement the
-  # combined profile upload endpoint and does not advertise the
-  # combined_reporting capability; both are provided by the subscription
-  # infrastructure front-end in production. The upload itself is unit
-  # tested in rhsm2, so here we verify the registration and capability
-  # gating over Varlink.
-
   Scenario: Send() method raises error on unregistered system
     Given system is not registered
     When varlink method is called and error is expected
@@ -25,25 +18,25 @@ Feature: The Varlink interface com.redhat.rhsm.testing.content.profile
       """
 
 
-  Scenario: Send() method raises error on registered system without combined profile support
+  Scenario: Send() method succeeds on registered system
     Given system is registered against candlepin server
-    When varlink method is called and error is expected
+    When varlink method is called
       | method | interface                               | arguments |
       | Send   | com.redhat.rhsm.testing.content.profile | '{}'      |
-    Then varlink error is raised
+    Then varlink method returns
       """
-      com.redhat.rhsm.testing.content.profile.ProfileNotSupported
+      {"result": {}}
       """
 
 
-  Scenario: Send() method raises error on registered system without combined profile support with metadata
+  Scenario: Send() method succeeds on registered system with metadata
     Given system is registered against candlepin server
-    When varlink method is called and error is expected
+    When varlink method is called
       | method | interface                               | arguments                             |
       | Send   | com.redhat.rhsm.testing.content.profile | '{"metadata": {"user_agent": "foo"}}' |
-    Then varlink error is raised
+    Then varlink method returns
       """
-      com.redhat.rhsm.testing.content.profile.ProfileNotSupported
+      {"result": {}}
       """
 
 
@@ -63,6 +56,17 @@ Feature: The Varlink interface com.redhat.rhsm.testing.content.profile
     When varlink method is called
       | method    | interface                               | arguments |
       | SendAsync | com.redhat.rhsm.testing.content.profile | '{}'      |
+    Then varlink method returns
+      """
+      {}
+      """
+
+
+  Scenario: SendAsync() method returns immediately on registered system with metadata
+    Given system is registered against candlepin server
+    When varlink method is called
+      | method    | interface                               | arguments                             |
+      | SendAsync | com.redhat.rhsm.testing.content.profile | '{"metadata": {"user_agent": "foo"}}' |
     Then varlink method returns
       """
       {}
