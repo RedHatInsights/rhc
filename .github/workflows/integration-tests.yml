@@ -41,11 +41,15 @@ jobs:
     # own independent CA/server cert (SAN DNS:candlepin-repo), so it no longer has
     # to masquerade as "candlepin" and can be a normal service.
     #
-    # candlepin-proxy is the only container that still needs candlepin-app's
-    # network namespace: its nginx forwards to candlepin over http://127.0.0.1:8080
-    # and it must answer on 8443 as the hostname "candlepin". It is attached in a
-    # later step (see "Start candlepin-proxy ...") via the mounted docker socket.
-    # The candlepin service publishes 8443 on behalf of the proxy in its netns.
+    # candlepin-proxy and profile-consumer need candlepin-app's network
+    # namespace: the proxy's nginx forwards to candlepin over
+    # http://127.0.0.1:8080 and must answer on 8443 as the hostname "candlepin";
+    # it also routes combined profile uploads (PUT .../profiles) to
+    # profile-consumer on 127.0.0.1:8081, which in turn queries candlepin over
+    # http://localhost:8080. Both are attached in later steps (see "Start
+    # candlepin-proxy ..." and "Start profile-consumer ...") via the mounted
+    # docker socket. The candlepin service publishes 8443 on behalf of the
+    # proxy in its netns.
     services:
       postgres:
         image: ghcr.io/candlepin/candlepin-db:latest # zizmor: ignore[unpinned-images] test service intentionally tracks latest
@@ -115,6 +119,34 @@ jobs:
           echo "Attached proxy into candlepin-app netns (${CANDLEPIN_CID})"
           docker ps
 
+      - name: "Start profile-consumer in the candlepin netns"
+        run: |
+          # candlepin-proxy routes PUT /candlepin/consumers/{uuid}/profiles
+          # (combined profile upload) to profile-consumer on 127.0.0.1:8081,
+          # so it has to share candlepin-app's network namespace as well.
+          # Without it the proxy answers such requests with 502 Bad Gateway.
+          CANDLEPIN_CID=$(docker ps \
+            --filter "ancestor=ghcr.io/candlepin/candlepin-app:latest" \
+            --format "{{.ID}}" | head -n1)
+          if [ -z "$CANDLEPIN_CID" ]; then
+            echo "ERROR: candlepin-app container not found"
+            docker ps -a || true
+            exit 1
+          fi
+
+          docker rm -f profile-consumer >/dev/null 2>&1 || true
+
+          docker run -d --name profile-consumer \
+            --network "container:${CANDLEPIN_CID}" \
+            -e CANDLEPIN_URL=http://localhost:8080/candlepin \
+            -e CANDLEPIN_USER=admin \
+            -e CANDLEPIN_PASSWORD=admin \
+            -e PORT=8081 \
+            ghcr.io/candlepin/profile-consumer:latest
+
+          echo "Attached profile-consumer into candlepin-app netns (${CANDLEPIN_CID})"
+          docker ps
+
       - name: "Wait for candlepin to be ready"
         run: |
           for i in $(seq 1 12); do
@@ -130,6 +162,25 @@ jobs:
           echo "---- candlepin-proxy logs ----"; docker logs candlepin-proxy 2>&1 | tail -30 || true
           echo "---- candlepin-app logs ----";   docker logs "$(docker ps -q --filter ancestor=ghcr.io/candlepin/candlepin-app:latest | head -n1)" 2>&1 | tail -30 || true
           echo "ERROR: Candlepin failed to start within timeout"
+          exit 1
+
+      - name: "Wait for profile-consumer to be ready"
+        run: |
+          # An invalid consumer UUID is rejected by profile-consumer itself with
+          # 400; 502 means the proxy cannot reach profile-consumer yet.
+          for i in $(seq 1 12); do
+            code=$(curl -sk -o /dev/null -w '%{http_code}' -X PUT \
+              -H 'Content-Type: application/json' -d '[]' \
+              https://candlepin:8443/candlepin/consumers/not-a-uuid/profiles || true)
+            if [ "$code" = "400" ]; then
+              echo "profile-consumer is ready"
+              exit 0
+            fi
+            echo "Waiting for profile-consumer (HTTP $code)... attempt $i/12"
+            sleep 5
+          done
+          echo "---- profile-consumer logs ----"; docker logs profile-consumer 2>&1 | tail -30 || true
+          echo "ERROR: profile-consumer is not reachable through candlepin-proxy"
           exit 1
 
       - name: "Trust candlepin and repo TLS certificates"
