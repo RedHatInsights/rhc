@@ -18,3 +18,4 @@ varlink/collectorapi/ @RedHatInsights/csi-client-tools-null
 features/ @RedHatInsights/csi-client-tools-void
 cmd/rhc-server/rhsm.go @RedHatInsights/csi-client-tools-void
 cmd/rhc-server/constants.go @RedHatInsights/csi-client-tools-void
+.github/workflows/integration-tests.yml @RedHatInsights/csi-client-tools-void
