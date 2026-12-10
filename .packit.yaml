@@ -86,3 +86,40 @@ jobs:
           variables:
             REQUESTS_CA_BUNDLE: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
     use_internal_tf: true
+
+  # Full integration suite after every merge to main: the safety net for
+  # PR-time ITS selection. On main the checkout equals origin/main, so the
+  # selector sees an empty diff and runs the whole suite.
+  - job: tests
+    trigger: commit
+    identifier: "integration-tests/centos-stream"
+    targets:
+      - centos-stream-10-x86_64
+    labels:
+      - unit
+
+  - job: tests
+    trigger: commit
+    identifier: "integration-tests/fedora"
+    targets:
+      - fedora-development-x86_64
+    labels:
+      - unit
+
+  - job: tests
+    trigger: commit
+    identifier: "integration-tests/rhel"
+    targets:
+      rhel-10-x86_64:
+        distros: [RHEL-10-Nightly]
+    labels:
+      - unit
+    tf_extra_params:
+      environments:
+        - settings:
+            provisioning:
+              tags:
+                BusinessUnit: sst_csi_client_tools
+          variables:
+            REQUESTS_CA_BUNDLE: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+    use_internal_tf: true
