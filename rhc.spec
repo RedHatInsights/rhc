@@ -1,5 +1,10 @@
-# Run gocheck unless explicitly disabled.
+%bcond_without rhcd_compat
 %bcond_without check
+
+# https://github.com/redhatinsights/rhc
+%global goipath         github.com/redhatinsights/rhc
+Version:                0.3.18
+%global tag             v%{version}
 
 %if 0%{?rhel} || 0%{?centos}
 # Enable rhcd->yggdrasil compatibility scriptlets and files.
@@ -11,29 +16,41 @@
 %global selinux_modulename rhc
 %global selinux_policy_version 42.1.8
 
-%global goipath         github.com/redhatinsights/rhc
-Version:                0.3.18
+%gometa -L -f
 
-%gometa
+%global golicenses      LICENSE
+%global godocs          CONTRIBUTING.md README.md
 
-Name:           rhc
-Release:        %autorelease
-Epoch:          1
-Summary:        Tool for registering to Red Hat services
-License:        Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-only AND MIT
-URL:            %{gourl}
-Source0:        %{gosource}
-Source1:        %{archivename}-vendor.tar.bz2
-%if 0%{?fedora}
-Source2:        go-vendor-tools.toml
+%global setup_flags     -Dvendor=True
+%if %{with rhcd_compat}
+%global setup_flags     %{setup_flags} -Drhcd_compatibility=True
 %endif
 
-BuildRequires:  systemd-rpm-macros
-BuildRequires:  selinux-policy-devel
+Name:    rhc
+Release: %autorelease
+Epoch:   1
+Summary: rhc connects the system to Red Hat hosted services
+License: Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-only AND MIT
+URL:     %{gourl}
+
+Source0: %{gosource}
+Source1: %{name}-%{version}-vendor.tar.bz2
+%if 0%{?fedora}
+Source2: go-vendor-tools.toml
+%endif
+
+Recommends:         insights-client
+
+Requires:           %{name}-server = %{epoch}:%{version}-%{release}
+Requires:           subscription-manager
+Requires:           yggdrasil >= 0.4
+%if 0%{?rhel} && 0%{?rhel} < 11
+Requires:           yggdrasil-worker-package-manager
+%endif
 
 %if 0%{?with_rhcd_compat}
 # semanage is called in %post/%postun to manage the rhcd_t SELinux type.
-Requires(post): policycoreutils-python-utils
+Requires(post):     policycoreutils-python-utils
 %endif
 
 %if 0%{?fedora}
@@ -43,25 +60,27 @@ BuildRequires:  go-vendor-tools
 BuildRequires:  askalono-cli
 %endif
 
-%if %{with check}
-# rhc's unit test triggered by gocheck require D-Bus.
-BuildRequires:  /usr/bin/dbus-launch
-%endif
+BuildRequires:      git-core
+BuildRequires:      golang
+BuildRequires:      go-rpm-macros
+BuildRequires:      systemd-rpm-macros
+BuildRequires:      selinux-policy-devel
+BuildRequires:      pkgconfig(dbus-1)
+BuildRequires:      pkgconfig(systemd)
+BuildRequires:      pkgconfig(bash-completion)
 
-Requires: %{name}-server = %{epoch}:%{version}-%{release}
-Requires: subscription-manager
-Requires: yggdrasil >= 0.4
-%if 0%{?rhel} && 0%{?rhel} < 11
-# insights-client and yggdrasil-worker-package-manager are only available on RHEL <= 10
-Requires: insights-client
-Requires: yggdrasil-worker-package-manager
-%endif
 # Pull rhc-selinux when the targeted SELinux policy is installed.
 Requires: ((%{name}-selinux >= %{version}-%{release}) if selinux-policy-%{selinuxtype})
+%if %{with check}
+BuildRequires:      /usr/bin/dbus-launch
+%endif
+
+%global common_description %{expand:
+%{name} is a client tool and daemon that connects the system to Red Hat hosted
+services enabling system and subscription management.}
 
 %description
-Client tool to register Fedora, CentOS Stream or Red Hat Enterprise Linux
-to Red Hat Subscription Management and Red Hat Lightspeed.
+%{common_description}
 
 %package server
 Summary:        Varlink service for Red Hat Subscription Management and data collectors
@@ -90,16 +109,12 @@ SELinux policy module for rhc-collector domains. Loaded by the package
 scriptlets; does not require the host to be registered.
 
 %prep
-# Unpack Source0 and set up the Go build directory. Since -k is not passed in,
-# the vendor/ directory from the tarball is explicitly deleted.
-%goprep
-# Unpack Source1 into the build tree, providing the vendor/ directory.
+%goprep -k
 %setup -q -T -D -a1 -n %{name}-%{version}
-# Apply patches, if present.
 %autopatch -p1
 
-%generate_buildrequires
 %if 0%{?fedora}
+%generate_buildrequires
 # Generate data for the licence check go-vendor-tools provides.
 %go_vendor_license_buildrequires -c %{S:2}
 %endif
@@ -119,6 +134,10 @@ make -C selinux -f %{_datadir}/selinux/devel/Makefile %{selinux_modulename}.pp
 bzip2 -9 selinux/%{selinux_modulename}.pp
 
 %install
+install --directory %{buildroot}%{_unitdir}
+%if %{with rhcd_compat}
+install --directory %{buildroot}%{_sysconfdir}/rhc
+%endif
 %if 0%{?fedora}
 # Only go-vendor-tools are capable of collecting and packaging licenses for our dependencies.
 %go_vendor_license_install -c %{S:2}
@@ -161,8 +180,6 @@ install -m 0755 -vd                     %{buildroot}%{_tmpfilesdir}
 install -m 0644 -vp data/tmpfiles.d/rhc.conf %{buildroot}%{_tmpfilesdir}/rhc.conf
 
 %if 0%{?with_rhcd_compat}
-# Yggdrasil used to be called rhcd, and was part of rhc. For historical reasons, rhc
-# still carries the compatibility shim to perform the rhcd->yggdrasil translation.
 install -m 0755 -vd %{buildroot}%{_unitdir}/yggdrasil.service.d/
 install -m 0644 -vp data/systemd/rhcd.conf %{buildroot}%{_unitdir}/yggdrasil.service.d/
 %endif
@@ -171,15 +188,14 @@ install -m 0644 -vp data/systemd/rhcd.conf %{buildroot}%{_unitdir}/yggdrasil.ser
 install -D -p -m 0644 selinux/%{selinux_modulename}.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/%{selinuxtype}/%{selinux_modulename}.pp.bz2
 install -D -p -m 0644 selinux/%{selinux_modulename}.if %{buildroot}%{_datadir}/selinux/devel/include/distributed/%{selinux_modulename}.if
 
+
+%if %{with check}
 %check
+%gocheck
 %if 0%{?fedora}
 # Only go-vendor-tools are capable of validating the generated license string matches rpm's License field.
 %go_vendor_license_check -c %{S:2}
 %endif
-
-%if %{with check}
-# Trigger unit tests, unless explicitly disabled.
-%gocheck
 %endif
 
 %clean
@@ -187,14 +203,8 @@ install -D -p -m 0644 selinux/%{selinux_modulename}.if %{buildroot}%{_datadir}/s
 GOMODCACHE="%{gobuilddir}/pkg/mod" go clean -modcache
 rm -rf %{buildroot}
 
-%if 0%{?with_rhcd_compat}
 %pre
-# On upgrade, back up /etc/rhc/config.toml before new files are laid down.
-# This must happen in %pre (before file installation) rather than %post
-# (after), because RPM may remove or replace the old config file during the
-# transaction — by the time %post runs it could already be gone.
-# The guard on /etc/yggdrasil/config.toml ensures we never overwrite a config
-# that was already migrated by a previous upgrade.
+%if %{with rhcd_compat}
 if [ $1 -eq 2 ] && [ -f /etc/rhc/config.toml ] && [ ! -f /etc/yggdrasil/config.toml ]; then
     cp /etc/rhc/config.toml /etc/yggdrasil/config.toml.migrated
 fi
@@ -223,9 +233,12 @@ if [ -d "$store_root/targeted/active" ]; then
         /usr/sbin/semanage permissive --noreload --add rhcd_t || true
     fi
 fi
-
-# Complete the config migration started in %pre: transform the backed-up
-# /etc/rhc/config.toml into a valid /etc/yggdrasil/config.toml.
+if [ $1 -eq 1 ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl start rhc-canonical-facts.timer
+    fi
+fi
 if [ $1 -eq 2 ] && [ -f /etc/yggdrasil/config.toml.migrated ]; then
     sed -E 's#^broker( ?=)#server\1#' /etc/yggdrasil/config.toml.migrated > /etc/yggdrasil/config.toml
     echo 'facts-file = "/var/lib/yggdrasil/canonical-facts.json"' >> /etc/yggdrasil/config.toml
@@ -242,8 +255,10 @@ fi
 %systemd_postun_with_restart rhc-collector-com.redhat.minimal.timer
 
 %if 0%{?with_rhcd_compat}
-# Remove rhcd_t from the SELinux permissive list on full package removal.
 if [ $1 -eq 0 ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+    fi
     store_root=/var/lib/selinux
     if [ -f /etc/selinux/semanage.conf ]; then
         configured=$(sed -n 's/^[[:space:]]*store-root[[:space:]]*=[[:space:]]*\([^[:space:]#]*\).*/\1/p' /etc/selinux/semanage.conf | tail -1)
@@ -297,6 +312,8 @@ fi
 %endif
 
 %files %{extra_files}
+%license LICENSE
+%doc CONTRIBUTING.md README.md
 # Binaries
 %{_bindir}/rhc
 %{_libexecdir}/%{name}/rhc-collector
@@ -328,12 +345,10 @@ fi
 %{_tmpfilesdir}/rhc.conf
 
 %if 0%{?with_rhcd_compat}
-# Yggdrasil rhcd compatibility drop-in
 %{_unitdir}/yggdrasil.service.d/rhcd.conf
 %endif
 
-# Include bundled dependency licenses for standalone server installations.
-%files server %{extra_files}
+%files server
 %dir %{_libexecdir}/%{name}
 %{_libexecdir}/%{name}/rhc-server
 %{_unitdir}/rhc-server.service
