@@ -1,5 +1,5 @@
 name: "Verify RPM file permissions"
-description: "Check that collector files in the RPM have the expected permissions and ownership"
+description: "Check that rhc configuration and collector files in the RPM have expected permissions and ownership"
 
 inputs:
   rpm:
@@ -42,6 +42,21 @@ runs:
           fi
         }
 
+        check_group() {
+          local FILE="$1" EXPECTED_GROUP="$2"
+          local ACTUAL
+          ACTUAL=$(awk -v f="${FILE}" '$1 == f {print $7}' rpm_dump.txt)
+          if [ "${ACTUAL}" = "${EXPECTED_GROUP}" ]; then
+            echo "  OK  ${FILE} group ${EXPECTED_GROUP}"
+          else
+            echo "FAIL  ${FILE} expected group ${EXPECTED_GROUP}, got ${ACTUAL}"
+            return 1
+          fi
+        }
+
+        check_mode "/etc/rhc/rhc.conf" "0100640" || FAIL=1
+        check_owner "/etc/rhc/rhc.conf" "root" || FAIL=1
+        check_group "/etc/rhc/rhc.conf" "root" || FAIL=1
         check_mode "/usr/lib/rhc/collectors/com.redhat.minimal.toml" "0100644" || FAIL=1
         check_mode "/usr/libexec/rhc/collectors/com.redhat.minimal" "0100755" || FAIL=1
         check_owner "/usr/libexec/rhc/collectors/com.redhat.minimal" "root" || FAIL=1
