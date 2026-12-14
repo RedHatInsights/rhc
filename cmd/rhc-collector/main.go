@@ -82,12 +82,7 @@ func run(collectorId, command string) error {
 	if err != nil {
 		return err
 	}
-	serviceConfig := collector.ServiceConfig{
-		URL:        rhcCfg.InsightsIngress.URI,
-		CACertPath: rhcCfg.InsightsIngress.CAPath,
-		TLSVerify:  rhcCfg.InsightsIngress.TLSVerify,
-		Timeouts:   rhcCfg.HTTPTimeouts,
-	}
+	serviceConfig := collector.NewServiceConfig(rhcCfg)
 	// Record the upload outcome in the timer cache, so that "rhc collector info"
 	// can tell a successful collection from a successful upload. Failed attempts
 	// are recorded too, otherwise a failing upload is indistinguishable from a
