@@ -33,11 +33,6 @@ type SendOut struct {
 	Result SendResult `json:"result"`
 }
 
-type SendAsyncIn struct {
-	Metadata *Metadata `json:"metadata,omitempty"`
-}
-type SendAsyncOut struct{}
-
 type Client struct {
 	*govarlink.Client
 }
@@ -69,18 +64,9 @@ func (c Client) Send(in *SendIn) (*SendOut, error) {
 	err := c.Client.Do("com.redhat.rhsm.testing.content.profile.Send", in, out)
 	return out, unmarshalError(err)
 }
-func (c Client) SendAsync(in *SendAsyncIn) (*SendAsyncOut, error) {
-	if in == nil {
-		in = new(SendAsyncIn)
-	}
-	out := new(SendAsyncOut)
-	err := c.Client.Do("com.redhat.rhsm.testing.content.profile.SendAsync", in, out)
-	return out, unmarshalError(err)
-}
 
 type Backend interface {
 	Send(*SendIn) (*SendOut, error)
-	SendAsync(*SendAsyncIn) (*SendAsyncOut, error)
 }
 
 type Handler struct {
@@ -114,12 +100,6 @@ func (h Handler) HandleVarlink(call *govarlink.ServerCall, req *govarlink.Server
 			return err
 		}
 		out, err = h.Backend.Send(in)
-	case "com.redhat.rhsm.testing.content.profile.SendAsync":
-		in := new(SendAsyncIn)
-		if err := json.Unmarshal(req.Parameters, in); err != nil {
-			return err
-		}
-		out, err = h.Backend.SendAsync(in)
 	default:
 		err = &govarlink.ServerError{
 			Name:       "org.varlink.service.MethodNotFound",
@@ -134,7 +114,7 @@ func (h Handler) HandleVarlink(call *govarlink.ServerCall, req *govarlink.Server
 
 func (h Handler) Register(reg *govarlink.Registry) {
 	reg.Add(&govarlink.RegistryInterface{
-		Definition: "interface com.redhat.rhsm.testing.content.profile\n\ntype Metadata (\n    # The user agent string (e.g. \"rhc/1.2.3\")\n    user_agent: ?string,\n    # The correlation id\n    correlation_id: ?string,\n    # The locale string (e.g. en_US.UTF-8)\n    locale: ?string\n)\n\n# Any method in this interface can be used only in the situation, when the system is registered\nerror SystemNotRegistered()\n\n# Candlepin server does not support uploading of profile\nerror ProfileNotSupported()\n\n# Result of the synchronous Send() method. It is empty for now. It will be\n# extended with the statistics of the uploaded profile in the future (status,\n# updates, exceptions), when rhsm2 starts providing them.\ntype SendResult ()\n\n# Method for gathering and uploading combined rpm profile to candlepin server.\n# The combined profile will contain the list of installed rpms and the list of\n# enabled repositories (modules were removed from DNF5). The upload is\n# synchronous: the result is reported back and failures are returned as errors.\n# It is intended for callers that need the result, like the dnf5 plugin\n# implementing \"dnf upload-profile\".\nmethod Send(\n    metadata: ?Metadata\n) -> (\n    result: SendResult\n)\n\n# Asynchronous variant of Send(): the profile is gathered and uploaded in the\n# background and failures are only logged by the server. It is intended for\n# callers that must not be blocked by the upload, like the rhsm libdnf5 plugin\n# uploading the profile at the end of a transaction.\nmethod SendAsync(\n    metadata: ?Metadata\n) -> ()\n",
+		Definition: "interface com.redhat.rhsm.testing.content.profile\n\ntype Metadata (\n    # The user agent string (e.g. \"rhc/1.2.3\")\n    user_agent: ?string,\n    # The correlation id\n    correlation_id: ?string,\n    # The locale string (e.g. en_US.UTF-8)\n    locale: ?string\n)\n\n# Any method in this interface can be used only in the situation, when the system is registered\nerror SystemNotRegistered()\n\n# Candlepin server does not support uploading of profile\nerror ProfileNotSupported()\n\n# Result of the synchronous Send() method. It is empty for now. It will be\n# extended with the statistics of the uploaded profile in the future (status,\n# updates, exceptions), when rhsm2 starts providing them.\ntype SendResult ()\n\n# Method for gathering and uploading combined rpm profile to candlepin server.\n# The combined profile will contain the list of installed rpms and the list of\n# enabled repositories (modules were removed from DNF5). The upload is\n# synchronous: the result is reported back and failures are returned as errors.\n# It is intended for callers that need the result, like the dnf5 plugin\n# implementing \"dnf upload-profile\".\nmethod Send(\n    metadata: ?Metadata\n) -> (\n    result: SendResult\n)\n",
 		Name:       "com.redhat.rhsm.testing.content.profile",
 	}, h)
 }

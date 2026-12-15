@@ -211,18 +211,3 @@ func SendProfile(ipcSender *string, locale *string, correlationID *string) error
 
 	return nil
 }
-
-// SendProfileAsync starts the gathering and uploading of the combined RPM
-// profile in the background and returns as soon as the upload is started; the
-// result of the upload is only logged by rhsm2. It is meant for callers that
-// must not be blocked by the upload, like the rhsm libdnf5 plugin uploading
-// the profile at the end of a transaction.
-func SendProfileAsync(ipcSender *string, locale *string, correlationID *string) error {
-	rhsmClient, err := rhsm2.GetRHSMClient(nil, nil)
-	if err != nil {
-		return &ClientError{Message: err.Error()}
-	}
-
-	clientInfo := rhsm2.RequestMetadata{IPCSender: ipcSender, Locale: locale, CorrelationId: correlationID}
-	return rhsmClient.SendPackageProfile(true, &clientInfo)
-}
