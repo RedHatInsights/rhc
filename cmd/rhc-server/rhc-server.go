@@ -442,27 +442,3 @@ func (c ComRedhatRhsmContentProfileBackend) Send(in *profileapi.SendIn) (*profil
 
 	return &profileapi.SendOut{Result: profileapi.SendResult{}}, nil
 }
-
-// SendAsync implements the interface for the com.redhat.rhsm.testing.content.profile.varlink.
-// It starts the gathering and uploading of the combined RPM profile in the
-// background and returns immediately; the result is only logged by the server,
-// so the caller is never blocked by the upload.
-func (c ComRedhatRhsmContentProfileBackend) SendAsync(in *profileapi.SendAsyncIn) (*profileapi.SendAsyncOut, error) {
-	registered, err := IsSystemRegistered()
-	if err != nil || !registered {
-		slog.Debug("System is not registered", "error", err)
-		return nil, &profileapi.SystemNotRegisteredError{}
-	}
-
-	if in.Metadata != nil {
-		err = SendProfileAsync(in.Metadata.UserAgent, in.Metadata.Locale, in.Metadata.CorrelationId)
-	} else {
-		err = SendProfileAsync(nil, nil, nil)
-	}
-	if err != nil {
-		slog.Error("Failed to start sending profile", "error", err)
-		return nil, err
-	}
-
-	return &profileapi.SendAsyncOut{}, nil
-}

@@ -31,11 +31,3 @@ method Send(
 ) -> (
     result: SendResult
 )
-
-# Asynchronous variant of Send(): the profile is gathered and uploaded in the
-# background and failures are only logged by the server. It is intended for
-# callers that must not be blocked by the upload, like the rhsm libdnf5 plugin
-# uploading the profile at the end of a transaction.
-method SendAsync(
-    metadata: ?Metadata
-) -> ()
