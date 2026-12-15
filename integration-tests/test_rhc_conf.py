@@ -28,6 +28,8 @@ from utils.constants import (
     INSIGHTS_CLIENT_CONF_PATH,
     LOG_FILE_PATH,
     LEGACY_RHSM_PROXY_HOST,
+    LEGACY_RHSM_PROXY_USERNAME,
+    LEGACY_RHSM_PROXY_PASSWORD,
     LEGACY_RHSM_PROXY_PORT,
     LEGACY_RHSM_PROXY_URI,
     PACKAGED_RHC_CONF_PATH,
@@ -801,8 +803,8 @@ def test_explicit_empty_proxy_does_not_fall_through_to_legacy_proxy(rhc, rhc_con
 hostname = {HOSTED_SUBSCRIPTION_HOSTNAME}
 proxy_hostname = {LEGACY_RHSM_PROXY_HOST}
 proxy_port = {LEGACY_RHSM_PROXY_PORT}
-proxy_user = legacy-user
-proxy_password = legacy-password
+proxy_user = {LEGACY_RHSM_PROXY_USERNAME}
+proxy_password = {LEGACY_RHSM_PROXY_PASSWORD}
 """
     entries, content = _effective_config_log_entries(
         rhc, rhc_path, rhsm_path,
