@@ -9,7 +9,7 @@
 
 # https://github.com/redhatinsights/rhc
 %global goipath         github.com/redhatinsights/rhc
-Version:                0.3.18
+Version:                0.3.19
 %global tag             v%{version}
 
 
