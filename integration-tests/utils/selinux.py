@@ -2,6 +2,27 @@ import subprocess
 from contextlib import contextmanager
 
 
+def _run_semanage(command):
+    """Run semanage and include its diagnostic output in failures."""
+    try:
+        return subprocess.run(
+            command,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        details = []
+        if exc.stderr and exc.stderr.strip():
+            details.append(f"stderr:\n{exc.stderr.strip()}")
+        if exc.stdout and exc.stdout.strip():
+            details.append(f"stdout:\n{exc.stdout.strip()}")
+        message = str(exc)
+        if details:
+            message += "\n" + "\n".join(details)
+        raise RuntimeError(message) from exc
+
+
 def _get_selinux_mode():
     """Get current SELinux mode (Enforcing, Permissive, or Disabled)."""
     try:
@@ -25,27 +46,24 @@ def label_type(path):
     return context_parts[2]
 
 
-def _port_range_contains(port, port_range):
+def _parse_port_range(port_range):
     lower, separator, upper = port_range.partition("-")
     try:
         start = int(lower)
         end = int(upper) if separator else start
     except ValueError:
-        return False
-    return start <= port <= end
+        return None
+    if not 1 <= start <= end <= 65535:
+        return None
+    return start, end
 
 
-def _selinux_tcp_port_type(port, *, custom_only=False):
+def _selinux_tcp_port_mappings(port, *, custom_only=False):
     command = ["semanage", "port", "-l"]
     if custom_only:
         command.append("-C")
-    result = subprocess.run(
-        command,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    port_types = set()
+    result = _run_semanage(command)
+    mappings = set()
     for line in result.stdout.splitlines():
         fields = line.split(None, 2)
         if len(fields) != 3:
@@ -53,15 +71,28 @@ def _selinux_tcp_port_type(port, *, custom_only=False):
         port_type, protocols, ranges = fields
         if "tcp" not in protocols.split(","):
             continue
-        if any(
-            _port_range_contains(port, item.strip())
-            for item in ranges.split(",")
-        ):
-            port_types.add(port_type)
+        for item in ranges.split(","):
+            bounds = _parse_port_range(item.strip())
+            if bounds is None:
+                continue
+            start, end = bounds
+            if start <= port <= end:
+                mappings.add((port_type, start, end))
+    return sorted(mappings)
 
-    if len(port_types) > 1:
-        raise RuntimeError(f"Multiple SELinux types are configured for TCP port {port}")
-    return next(iter(port_types), None)
+
+def _is_exact_port_mapping(mapping, port):
+    return mapping[1] == port and mapping[2] == port
+
+
+def _format_port_mappings(mappings):
+    if not mappings:
+        return "none"
+    formatted = []
+    for port_type, start, end in mappings:
+        port_range = str(start) if start == end else f"{start}-{end}"
+        formatted.append(f"{port_type} tcp {port_range}")
+    return ", ".join(formatted)
 
 
 @contextmanager
@@ -76,22 +107,88 @@ def allow_proxy_port_for_selinux(proxy_port):
         raise ValueError(f"Invalid TCP proxy port: {proxy_port}")
 
     try:
-        current_type = _selinux_tcp_port_type(port)
+        current_mappings = _selinux_tcp_port_mappings(port)
+        local_mappings = _selinux_tcp_port_mappings(port, custom_only=True)
     except FileNotFoundError:
         yield
         return
 
-    if current_type == "squid_port_t":
+    exact_mappings = [
+        mapping for mapping in current_mappings if _is_exact_port_mapping(mapping, port)
+    ]
+    local_exact_mappings = [
+        mapping for mapping in local_mappings if _is_exact_port_mapping(mapping, port)
+    ]
+    local_ranges = [
+        mapping for mapping in local_mappings if not _is_exact_port_mapping(mapping, port)
+    ]
+    exact_types = {mapping[0] for mapping in exact_mappings}
+    local_exact_types = {mapping[0] for mapping in local_exact_mappings}
+
+    if len(local_exact_types) > 1:
+        raise RuntimeError(
+            f"Multiple local SELinux types are configured for TCP port {port}: "
+            f"{_format_port_mappings(local_exact_mappings)}"
+        )
+
+    local_type = next(iter(local_exact_types), None)
+    if local_type == "squid_port_t":
         yield
         return
 
-    try:
-        local_type = _selinux_tcp_port_type(port, custom_only=True)
-    except FileNotFoundError:
-        local_type = None
+    if local_type is not None:
+        # A local exact mapping exists, so modify it and restore its type below.
+        action = "-m"
+    elif local_ranges:
+        local_range_types = {mapping[0] for mapping in local_ranges}
+        if local_range_types == {"squid_port_t"}:
+            if exact_types - {"squid_port_t"}:
+                raise RuntimeError(
+                    f"TCP port {port} has conflicting exact and local range mappings: "
+                    f"exact: {_format_port_mappings(exact_mappings)}; "
+                    f"local: {_format_port_mappings(local_ranges)}"
+                )
+            yield
+            return
+        raise RuntimeError(
+            f"TCP port {port} is covered by a local SELinux range; "
+            f"refusing to change it: {_format_port_mappings(local_ranges)}"
+        )
+    else:
+        if len(exact_types) > 1:
+            raise RuntimeError(
+                f"Multiple exact SELinux types are configured for TCP port {port}: "
+                f"{_format_port_mappings(exact_mappings)}"
+            )
+        if "squid_port_t" in exact_types:
+            yield
+            return
 
-    action = "-m" if current_type is not None else "-a"
-    subprocess.run(
+        if exact_mappings:
+            action = "-m"
+        else:
+            range_mappings = [
+                mapping
+                for mapping in current_mappings
+                if not _is_exact_port_mapping(mapping, port)
+            ]
+            range_types = {mapping[0] for mapping in range_mappings}
+            if "squid_port_t" in range_types and range_types <= {
+                "squid_port_t",
+                "unreserved_port_t",
+            }:
+                yield
+                return
+            if range_types - {"unreserved_port_t"}:
+                raise RuntimeError(
+                    f"TCP port {port} has no exact SELinux mapping and overlaps "
+                    f"non-generic ranges: {_format_port_mappings(range_mappings)}"
+                )
+            # -m needs an exact record. A port covered only by the generic
+            # unreserved range needs a new exact local record, added with -a.
+            action = "-a"
+
+    _run_semanage(
         [
             "semanage",
             "port",
@@ -101,10 +198,7 @@ def allow_proxy_port_for_selinux(proxy_port):
             "-p",
             "tcp",
             str(port),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
+        ]
     )
 
     try:
@@ -123,9 +217,4 @@ def allow_proxy_port_for_selinux(proxy_port):
         if restore_type is not None:
             restore_command.extend(["-t", restore_type])
         restore_command.extend(["-p", "tcp", str(port)])
-        subprocess.run(
-            restore_command,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        _run_semanage(restore_command)
