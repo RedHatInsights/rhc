@@ -22,25 +22,8 @@ type rhsmRegistrar interface {
 	RegisterWithActivationKeys(organization string, activationKeys []string, opts subman.RegisterOptions) error
 }
 
-// ApplyRHSMSettingsFromRHCConf writes the registration target and proxy keys that
-// rhc.conf explicitly sets into rhsm.conf. A file with no such keys returns
-// without calling com.redhat.RHSM1.Config.Set.
-func ApplyRHSMSettingsFromRHCConf() error {
-	settings, err := loadRHSMSettingsFromRHCConf()
-	if err != nil {
-		return err
-	}
-	if len(settings) == 0 {
-		slog.Debug("rhc.conf sets no rhsm.conf keys; leaving rhsm.conf unchanged")
-		return nil
-	}
-	client, err := subman.NewRHSMClient()
-	if err != nil {
-		return fmt.Errorf("cannot connect to subscription-manager: %w", err)
-	}
-	return applyRHSMSettings(client, settings)
-}
-
+// loadRHSMSettingsFromRHCConf reads rhc.conf and returns the rhsm.conf keys it
+// explicitly sets. rhc connect writes these before registration.
 func loadRHSMSettingsFromRHCConf() ([]rhcconf.RHSMSetting, error) {
 	file, md, err := pkgconfig.Get()
 	if err != nil {

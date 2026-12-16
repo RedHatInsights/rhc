@@ -5,13 +5,17 @@
 :caseautomation: Automated
 :upstream: Yes
 
-Integration tests for writing explicit rhc.conf keys into rhsm.conf.
+Integration tests for syncing explicit rhc.conf keys into rhsm.conf.
+``rhc connect`` writes them before registration; ``rhc configure features
+enable`` records feature preferences only and never syncs rhc.conf keys.
+(The exception is content management: on a registered host, enabling or
+disabling content still sets ``rhsm.manage_repos`` in rhsm.conf through
+subscription-manager.)
 """
 
 import configparser
 import contextlib
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -22,7 +26,6 @@ from utils.config_files import preserve_files
 from utils.logs import new_log_content
 from utils.constants import (
     CONNECT_FEATURES_PREFS_PATH,
-    EXIT_CODE_SOFTWARE,
     INVALID_PROXY_PASSWORD,
     INVALID_PROXY_URI,
     INVALID_PROXY_USERNAME,
@@ -35,18 +38,12 @@ from utils.constants import (
     PACKAGED_RHC_CONF_PATH,
     RHC_CONF_PATH,
     RHSM_CONF_PATH,
-    RPM_CONTENT_CA_SENTINEL_PATH,
     SATELLITE_CA_DIR,
     SATELLITE_CA_PATH,
     SATELLITE_HOSTNAME,
     SATELLITE_RPM_CONTENT_URI,
     SATELLITE_SUBSCRIPTIONS_URI,
-    TEST_PROXY_HOST,
     TEST_PROXY_NO_PROXY,
-    TEST_PROXY_PASSWORD,
-    TEST_PROXY_PORT,
-    TEST_PROXY_URI,
-    TEST_PROXY_USERNAME,
     UNRESOLVABLE_LEGACY_PROXY_HOST,
 )
 
@@ -82,9 +79,9 @@ def test_commented_rhc_conf_leaves_rhsm_conf_unchanged(rhc, restored_rhc_configu
     :id: 7c1a9e24-6b0d-4f3a-9c55-2a6e8d0b1f40
     :title: A commented rhc.conf does not change rhsm.conf
     :description:
-        ``rhc configure features enable`` on an unregistered system reads
-        rhc.conf. When every registration and proxy key is commented, it
-        makes no Config.Set calls.
+        ``rhc configure features enable`` on an unregistered system records
+        feature preferences only and never writes rhsm.conf. A fully
+        commented rhc.conf therefore makes no Config.Set calls.
     :tags: Tier 1
     :steps:
         1. Disconnect.
@@ -110,33 +107,27 @@ def test_commented_rhc_conf_leaves_rhsm_conf_unchanged(rhc, restored_rhc_configu
 
 
 @pytest.mark.tier1
-def test_features_enable_writes_satellite_registration_target(rhc, restored_rhc_configuration):
+def test_features_enable_does_not_write_registration_target(rhc, restored_rhc_configuration):
     """
     :id: 4e8b2c71-1d5a-4a9e-8f66-0c3b7a9d2e18
-    :title: features enable writes the explicit Satellite registration target
+    :title: features enable does not write the Satellite registration target
     :description:
-        On an unregistered system, an explicit ``[api.subscriptions]`` uri
-        and ca-path are written to rhsm.conf. Keys that rhc.conf does not
-        set, including server.insecure and rhsm.baseurl, stay as they were.
+        ``rhc configure features enable`` records feature preferences
+        only. An explicit ``[api.subscriptions]`` uri and ca-path in
+        rhc.conf are written to rhsm.conf by ``rhc connect``, never by
+        features enable, which leaves rhsm.conf byte-for-byte unchanged.
     :tags: Tier 1
     :steps:
-        1. Disconnect and record server.insecure, server.proxy_hostname, and
-           rhsm.baseurl.
-        2. Write a Satellite ``[api.subscriptions]`` block to rhc.conf and
-           ensure the ca-path file exists (rhc validates it before writing).
+        1. Disconnect and record rhsm.conf.
+        2. Write a Satellite ``[api.subscriptions]`` block to rhc.conf.
         3. Run ``rhc configure features enable content``.
     :expectedresults:
         1. The system is not registered.
         2. rhc.conf contains only the Satellite uri and ca-path.
-        3. server.hostname, server.port, server.prefix, rhsm.repo_ca_cert, and
-           rhsm.ca_cert_dir match that block. server.insecure,
-           server.proxy_hostname, and rhsm.baseurl are unchanged, and the
-           system is still not registered.
+        3. The command succeeds, rhsm.conf is byte-for-byte unchanged, and
+           the system is still not registered.
     """
     _disconnect(rhc)
-    insecure = _rhsm_value("server", "insecure")
-    proxy_hostname = _rhsm_value("server", "proxy_hostname")
-    baseurl = _rhsm_value("rhsm", "baseurl")
     RHC_CONF.parent.mkdir(parents=True, exist_ok=True)
     RHC_CONF.write_text(
         read_config_fixture(
@@ -145,29 +136,12 @@ def test_features_enable_writes_satellite_registration_target(rhc, restored_rhc_
             SATELLITE_CA_PATH=SATELLITE_CA_PATH,
         )
     )
-    # rhc validates that an explicit ca-path exists before writing it, so the
-    # CA file has to be present for the translation to succeed.
-    ca_existed = SATELLITE_CA_PATH.exists()
-    if not ca_existed:
-        SATELLITE_CA_PATH.parent.mkdir(parents=True, exist_ok=True)
-        SATELLITE_CA_PATH.write_bytes(b"test CA")
+    before = RHSM_CONF.read_bytes()
 
-    try:
-        res = rhc.run("configure", "features", "enable", "content", check=False)
-    finally:
-        if not ca_existed:
-            SATELLITE_CA_PATH.unlink(missing_ok=True)
+    res = rhc.run("configure", "features", "enable", "content", check=False)
 
     assert res.returncode == 0, (res.stdout, res.stderr)
-    assert _rhsm_value("server", "hostname") == SATELLITE_HOSTNAME
-    assert _rhsm_value("server", "port") == "443"
-    assert _rhsm_value("server", "prefix") == "/subscription"
-    assert _rhsm_value("rhsm", "repo_ca_cert") == str(SATELLITE_CA_PATH)
-    # The CA's directory is also written so the registration connection trusts it.
-    assert _rhsm_value("rhsm", "ca_cert_dir") == SATELLITE_CA_DIR
-    assert _rhsm_value("server", "insecure") == insecure
-    assert _rhsm_value("server", "proxy_hostname") == proxy_hostname
-    assert _rhsm_value("rhsm", "baseurl") == baseurl
+    assert RHSM_CONF.read_bytes() == before
     assert not rhc.is_registered
 
 
@@ -272,6 +246,112 @@ def test_connect_writes_registration_target_before_register(
         assert _rhsm_value("server", "hostname") == host
         assert _rhsm_value("server", "port") == str(port)
         assert _rhsm_value("server", "prefix") == prefix
+    finally:
+        _disconnect(rhc)
+
+
+@pytest.mark.tier1
+def test_features_enable_content_preserves_connect_time_target_and_proxy(
+    external_candlepin, rhc, test_config, restored_rhc_configuration
+):
+    """
+    :id: 6f8c0d92-4b1e-4f2a-9c3d-8e5f1a2b3c4d
+    :title: enable content on a registered host preserves the connect-time target and proxy
+    :description:
+        ``rhc connect`` is the only command that syncs rhc.conf into
+        rhsm.conf. On a registered host, enabling content manages only
+        ``rhsm.manage_repos``; edits made to rhc.conf after connect must
+        not reach rhsm.conf, and a repeated enable must converge without
+        changing anything either.
+    :tags: Tier 1
+    :steps:
+        1. Disconnect and disable the content feature (preference cache).
+        2. Write the external Candlepin subscriptions URI and a no-proxy
+           list to rhc.conf and connect with an activation key.
+        3. Change the target and the no-proxy list in rhc.conf.
+        4. Run ``rhc configure features enable content`` twice.
+    :expectedresults:
+        1. The system is not registered.
+        2. Connect registers with content off; rhsm.conf holds the
+           Candlepin server.hostname/port/prefix, server.no_proxy from
+           rhc.conf, and rhsm.manage_repos = 0.
+        3. rhc.conf points at the Satellite target with a different
+           no-proxy list.
+        4. Both runs exit 0, the second reporting content already
+           enabled. rhsm.conf keeps the connect-time target and no_proxy
+           throughout, and rhsm.manage_repos is 1.
+    """
+    _disconnect(rhc)
+
+    d = rhc.run("configure", "features", "disable", "content", check=False)
+    assert d.returncode == 0, (d.stdout, d.stderr)
+
+    host = test_config.get("candlepin.host")
+    port = test_config.get("candlepin.port")
+    prefix = str(test_config.get("candlepin.prefix"))
+    if not prefix.startswith("/"):
+        prefix = "/" + prefix
+
+    RHC_CONF.parent.mkdir(parents=True, exist_ok=True)
+    RHC_CONF.write_text(
+        "\n".join(
+            [
+                "[api.subscriptions]",
+                f'uri = "https://{host}:{port}{prefix}"',
+                "",
+                "[http.proxy]",
+                f'no-proxy = "{TEST_PROXY_NO_PROXY}"',
+                "",
+            ]
+        )
+    )
+
+    try:
+        res = rhc.run(
+            "connect",
+            *prepare_args_for_connect(test_config, auth="activation-key"),
+            check=False,
+        )
+        assert res.returncode == 0, (res.stdout, res.stderr)
+        assert rhc.is_registered
+        assert _rhsm_value("rhsm", "manage_repos") == "0"
+        assert _rhsm_value("server", "hostname") == host
+        assert _rhsm_value("server", "port") == str(port)
+        assert _rhsm_value("server", "prefix") == prefix
+        assert _rhsm_value("server", "no_proxy") == TEST_PROXY_NO_PROXY
+
+        # Point rhc.conf at a different target and no-proxy list. Only
+        # ``rhc connect`` syncs these; features enable must not.
+        RHC_CONF.write_text(
+            "\n".join(
+                [
+                    "[api.subscriptions]",
+                    f'uri = "{SATELLITE_SUBSCRIPTIONS_URI}"',
+                    f'ca-path = "{SATELLITE_CA_PATH}"',
+                    "",
+                    "[http.proxy]",
+                    'no-proxy = "localhost,.changed.example.com"',
+                    "",
+                ]
+            )
+        )
+
+        first = rhc.run("configure", "features", "enable", "content", check=False)
+        assert first.returncode == 0, (first.stdout, first.stderr)
+        assert _rhsm_value("rhsm", "manage_repos") == "1"
+        assert _rhsm_value("server", "hostname") == host
+        assert _rhsm_value("server", "port") == str(port)
+        assert _rhsm_value("server", "prefix") == prefix
+        assert _rhsm_value("server", "no_proxy") == TEST_PROXY_NO_PROXY
+
+        second = rhc.run("configure", "features", "enable", "content", check=False)
+        assert second.returncode == 0, (second.stdout, second.stderr)
+        assert "already enabled" in second.stdout
+        assert _rhsm_value("rhsm", "manage_repos") == "1"
+        assert _rhsm_value("server", "hostname") == host
+        assert _rhsm_value("server", "port") == str(port)
+        assert _rhsm_value("server", "prefix") == prefix
+        assert _rhsm_value("server", "no_proxy") == TEST_PROXY_NO_PROXY
     finally:
         _disconnect(rhc)
 
@@ -387,25 +467,43 @@ def test_connect_uses_proxy_from_rhc_conf(
 
 
 @pytest.mark.tier1
-def test_features_enable_empty_proxy_clears_inherited_rhsm_proxy(
+def test_features_enable_preserves_inherited_proxy_until_connect_replaces_it(
     rhc, subman, restored_rhc_configuration,
 ):
     """
     :id: 5d8a2c71-3f46-4b9e-a105-6c7d2f8e4930
-    :title: An empty rhc.conf proxy clears inherited RHSM proxy settings
+    :title: features enable leaves inherited proxy settings in place until connect replaces them
     :description:
-        Verify write-back of an explicit empty proxy URI clears the legacy
-        scheme, endpoint, credentials, and no-proxy fields in rhsm.conf.
+        An explicit empty ``http.proxy.uri`` is a proxy opt-out and the
+        Satellite block carries the registration target. Both reach
+        rhsm.conf only through ``rhc connect``. ``rhc configure features
+        enable`` records preferences only and must leave rhsm.conf, with
+        its legacy proxy settings, byte-for-byte unchanged. A connect that
+        cannot register (unused activation key, unreachable Satellite host)
+        still syncs rhc.conf before Register: the inherited proxy fields
+        are cleared, the target, TLS, CA, and RPM content settings are
+        written, and the system stays unregistered.
     :tags: Tier 1
     :steps:
-        1. Disconnect and seed rhsm.conf with distinctive legacy proxy values.
-        2. Write an explicit empty ``http.proxy.uri`` in rhc.conf.
+        1. Disconnect and seed rhsm.conf with distinctive legacy proxy
+           values.
+        2. Write the Satellite target (uri, tls-verify, ca-path), the
+           RPM content uri, and an explicit empty ``http.proxy.uri`` to
+           rhc.conf; ensure the CA file exists (rhc validates it).
         3. Run ``rhc configure features enable content``.
+        4. Run ``rhc connect`` with an unused activation key.
     :expectedresults:
         1. rhsm.conf contains the legacy proxy values.
-        2. rhc.conf explicitly opts out of proxy use.
-        3. The command succeeds, proxy fields are cleared (with scheme reset
-           to http), and the system remains unregistered.
+        2. rhc.conf explicitly opts out of proxy use and points at the
+           Satellite target.
+        3. The command succeeds, rhsm.conf still contains the legacy proxy
+           values, and the system remains unregistered.
+        4. Connect fails against the unreachable Satellite host and the
+           system is not registered. rhsm.conf holds the Satellite
+           server.hostname, port, and prefix, server.insecure = 1,
+           rhsm.repo_ca_cert and rhsm.ca_cert_dir from rhc.conf,
+           rhsm.baseurl from the RPM content uri, and the inherited proxy
+           scheme, endpoint, credentials, and no-proxy list are cleared.
     """
     _disconnect(rhc)
     subman.config(
@@ -416,33 +514,63 @@ def test_features_enable_empty_proxy_clears_inherited_rhsm_proxy(
         server_proxy_password=LEGACY_RHSM_PROXY_PASSWORD,
         server_no_proxy=LEGACY_RHSM_NO_PROXY,
     )
-    expected_legacy_proxy = {
-        "proxy_scheme": "https",
-        "proxy_hostname": LEGACY_RHSM_PROXY_HOST,
-        "proxy_port": LEGACY_RHSM_PROXY_PORT,
-        "proxy_user": LEGACY_RHSM_PROXY_USERNAME,
-        "proxy_password": LEGACY_RHSM_PROXY_PASSWORD,
-        "no_proxy": LEGACY_RHSM_NO_PROXY,
-    }
-    for key, expected in expected_legacy_proxy.items():
-        assert _rhsm_value("server", key) == expected
-
+    before = RHSM_CONF.read_bytes()
     RHC_CONF.parent.mkdir(parents=True, exist_ok=True)
-    RHC_CONF.write_text(read_config_fixture("empty-proxy.rhc.conf"))
+    RHC_CONF.write_text(
+        read_config_fixture(
+            "satellite-proxy-optout.rhc.conf",
+            SATELLITE_SUBSCRIPTIONS_URI=SATELLITE_SUBSCRIPTIONS_URI,
+            SATELLITE_CA_PATH=SATELLITE_CA_PATH,
+            SATELLITE_RPM_CONTENT_URI=SATELLITE_RPM_CONTENT_URI,
+        )
+    )
+    # rhc validates that an explicit ca-path exists before writing it, so the
+    # CA file has to be present for the translation to succeed.
+    ca_existed = SATELLITE_CA_PATH.exists()
+    if not ca_existed:
+        SATELLITE_CA_PATH.parent.mkdir(parents=True, exist_ok=True)
+        SATELLITE_CA_PATH.write_bytes(b"test CA")
 
-    result = rhc.run("configure", "features", "enable", "content", check=False)
+    try:
+        result = rhc.run("configure", "features", "enable", "content", check=False)
 
-    assert result.returncode == 0, (result.stdout, result.stderr)
-    assert _rhsm_value("server", "proxy_scheme") == "http"
-    for key in (
-        "proxy_hostname",
-        "proxy_port",
-        "proxy_user",
-        "proxy_password",
-        "no_proxy",
-    ):
-        assert _rhsm_value("server", key) in (None, "")
-    assert not rhc.is_registered
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert RHSM_CONF.read_bytes() == before
+        assert not rhc.is_registered
+
+        # The Satellite host is unreachable and the activation key is a
+        # unused, so Register fails. The rhc.conf sync will happen first.
+        connect = rhc.run(
+            "connect",
+            "--organization",
+            "unused",
+            "--activation-key",
+            "unused",
+            check=False,
+        )
+        assert connect.returncode != 0, (connect.stdout, connect.stderr)
+        assert not rhc.is_registered
+
+        assert _rhsm_value("server", "hostname") == SATELLITE_HOSTNAME
+        assert _rhsm_value("server", "port") == "443"
+        assert _rhsm_value("server", "prefix") == "/subscription"
+        assert _rhsm_value("server", "insecure") == "1"
+        assert _rhsm_value("rhsm", "repo_ca_cert") == str(SATELLITE_CA_PATH)
+        assert _rhsm_value("rhsm", "ca_cert_dir") == SATELLITE_CA_DIR
+        assert _rhsm_value("rhsm", "baseurl") == SATELLITE_RPM_CONTENT_URI
+        assert _rhsm_value("server", "proxy_scheme") == "http"
+        for key in (
+            "proxy_hostname",
+            "proxy_port",
+            "proxy_user",
+            "proxy_password",
+            "no_proxy",
+        ):
+            assert _rhsm_value("server", key) in (None, "")
+    finally:
+        if not ca_existed:
+            SATELLITE_CA_PATH.unlink(missing_ok=True)
+        _disconnect(rhc)
 
 
 @pytest.mark.tier1
@@ -501,14 +629,15 @@ def test_connect_invalid_proxy_uri_does_not_write_or_leak_credentials(
 
 
 @pytest.mark.tier1
-def test_features_enable_invalid_subscriptions_uri_fails(rhc, restored_rhc_configuration):
+def test_features_enable_ignores_invalid_subscriptions_uri(rhc, restored_rhc_configuration):
     """
     :id: b2e7c814-5f0a-4d93-9e21-7c4a1b6d8e05
-    :title: features enable fails before Config.Set when the URI is unusable
+    :title: features enable accepts an unusable subscriptions URI
     :description:
-        ``rhc configure features enable`` on an unregistered system returns
-        a software error for an explicit http subscriptions URI and does
-        not change rhsm.conf.
+        ``rhc configure features enable`` does not translate rhc.conf into
+        rhsm.conf, so an explicit http subscriptions URI is neither
+        validated nor rejected. The command succeeds and leaves rhsm.conf
+        unchanged; ``rhc connect`` still rejects the same file.
     :tags: Tier 1
     :steps:
         1. Disconnect.
@@ -517,8 +646,8 @@ def test_features_enable_invalid_subscriptions_uri_fails(rhc, restored_rhc_confi
     :expectedresults:
         1. The system is not registered.
         2. rhc.conf contains the http URI.
-        3. The command exits 70, rhsm.conf is unchanged, and the system
-           is still not registered.
+        3. The command succeeds, rhsm.conf is unchanged, and the system is
+           still not registered.
     """
     _disconnect(rhc)
     before = RHSM_CONF.read_bytes()
@@ -532,39 +661,34 @@ def test_features_enable_invalid_subscriptions_uri_fails(rhc, restored_rhc_confi
 
     res = rhc.run("configure", "features", "enable", "content", check=False)
 
-    assert res.returncode == EXIT_CODE_SOFTWARE, (res.stdout, res.stderr)
+    assert res.returncode == 0, (res.stdout, res.stderr)
     assert RHSM_CONF.read_bytes() == before
     assert not rhc.is_registered
 
 
 @pytest.mark.tier1
-def test_features_enable_writes_rpm_content_baseurl(rhc, restored_rhc_configuration):
+def test_features_enable_does_not_write_rpm_content_baseurl(rhc, restored_rhc_configuration):
     """
     :id: 3f6a1c90-8d24-4e17-b5a2-9c0e7d4f18ab
-    :title: features enable writes an explicit RPM content URI to rhsm.baseurl
+    :title: features enable does not write an RPM content URI to rhsm.baseurl
     :description:
-        On an unregistered system, an explicit ``[api.rpm-content]`` uri is
-        written to rhsm.baseurl. tls-verify and ca-path in that section are
-        not written: server.insecure and rhsm.repo_ca_cert belong to
-        ``[api.subscriptions]``.
+        An explicit ``[api.rpm-content]`` uri is written to rhsm.baseurl by
+        ``rhc connect`` only. ``rhc configure features enable`` records
+        feature preferences only and leaves rhsm.conf byte-for-byte
+        unchanged.
     :tags: Tier 1
     :steps:
-        1. Disconnect and record server.hostname, server.insecure, and
-           rhsm.repo_ca_cert.
+        1. Disconnect and record rhsm.conf.
         2. Write an ``[api.rpm-content]`` block with a uri, tls-verify, and
            ca-path.
         3. Run ``rhc configure features enable content``.
     :expectedresults:
         1. The system is not registered.
         2. rhc.conf contains only the RPM content block.
-        3. rhsm.baseurl matches the uri. server.hostname, server.insecure,
-           and rhsm.repo_ca_cert are unchanged, and the system is still
-           not registered.
+        3. The command succeeds, rhsm.conf is byte-for-byte unchanged, and
+           the system is still not registered.
     """
     _disconnect(rhc)
-    hostname = _rhsm_value("server", "hostname")
-    insecure = _rhsm_value("server", "insecure")
-    repo_ca_cert = _rhsm_value("rhsm", "repo_ca_cert")
     RHC_CONF.parent.mkdir(parents=True, exist_ok=True)
     RHC_CONF.write_text(
         read_config_fixture(
@@ -573,92 +697,12 @@ def test_features_enable_writes_rpm_content_baseurl(rhc, restored_rhc_configurat
             SATELLITE_CA_PATH=SATELLITE_CA_PATH,
         )
     )
+    before = RHSM_CONF.read_bytes()
 
     res = rhc.run("configure", "features", "enable", "content", check=False)
 
     assert res.returncode == 0, (res.stdout, res.stderr)
-    assert _rhsm_value("rhsm", "baseurl") == SATELLITE_RPM_CONTENT_URI
-    assert _rhsm_value("server", "hostname") == hostname
-    assert _rhsm_value("server", "insecure") == insecure
-    assert _rhsm_value("rhsm", "repo_ca_cert") == repo_ca_cert
-    assert not rhc.is_registered
-
-
-@pytest.mark.tier1
-@pytest.mark.parametrize(
-    "tls_verify, expected_insecure",
-    [
-        pytest.param(True, "0", id="verified-tls"),
-        pytest.param(False, "1", id="insecure-tls"),
-    ],
-)
-def test_features_enable_writes_explicit_subscription_and_proxy_settings(
-    rhc, restored_rhc_configuration, tls_verify, expected_insecure,
-):
-    """
-    :id: f3c6d0a2-5b19-4e73-8c04-1a6d9f2b7485
-    :title: features enable writes explicit subscription and proxy settings
-    :description:
-        Verify subscription URI, CA, TLS, RPM content URI, and each explicit
-        proxy field are written to their subscription-manager locations. The
-        current implementation maps RPM content URI only; its TLS and CA
-        fields must not overwrite subscription settings.
-    :tags: Tier 1
-    :steps:
-        1. Disconnect and record unrelated rhsm.conf values.
-        2. Configure explicit subscription, RPM content, and proxy fields.
-        3. Run ``rhc configure features enable content``.
-    :expectedresults:
-        1. The system is unregistered and a valid subscription CA is present.
-        2. rhc.conf contains all explicit values.
-        3. URI fields, TLS inversion, and proxy fields are written; RPM
-           content TLS and CA do not replace subscription TLS or CA.
-    """
-    _disconnect(rhc)
-    RHC_CONF.parent.mkdir(parents=True, exist_ok=True)
-    RHC_CONF.write_text(
-        f"""[api.subscriptions]
-uri = "{SATELLITE_SUBSCRIPTIONS_URI}"
-ca-path = "{SATELLITE_CA_PATH}"
-tls-verify = {str(tls_verify).lower()}
-
-[api.rpm-content]
-uri = "{SATELLITE_RPM_CONTENT_URI}"
-tls-verify = false
-ca-path = "{RPM_CONTENT_CA_SENTINEL_PATH}"
-
-[http.proxy]
-uri = "{TEST_PROXY_URI}"
-user = "{TEST_PROXY_USERNAME}"
-password = "{TEST_PROXY_PASSWORD}"
-no-proxy = "{TEST_PROXY_NO_PROXY}"
-"""
-    )
-    ca_existed = SATELLITE_CA_PATH.exists()
-    if not ca_existed:
-        SATELLITE_CA_PATH.parent.mkdir(parents=True, exist_ok=True)
-        SATELLITE_CA_PATH.write_bytes(b"test CA")
-
-    try:
-        result = rhc.run("configure", "features", "enable", "content", check=False)
-    finally:
-        if not ca_existed:
-            SATELLITE_CA_PATH.unlink(missing_ok=True)
-
-    assert result.returncode == 0, (result.stdout, result.stderr)
-    assert _rhsm_value("server", "hostname") == SATELLITE_HOSTNAME
-    assert _rhsm_value("server", "port") == "443"
-    assert _rhsm_value("server", "prefix") == "/subscription"
-    assert _rhsm_value("server", "insecure") == expected_insecure
-    assert _rhsm_value("rhsm", "repo_ca_cert") == str(SATELLITE_CA_PATH)
-    assert _rhsm_value("rhsm", "ca_cert_dir") == SATELLITE_CA_DIR
-    assert _rhsm_value("rhsm", "baseurl") == SATELLITE_RPM_CONTENT_URI
-    assert _rhsm_value("server", "proxy_scheme") == "https"
-    assert _rhsm_value("server", "proxy_hostname") == TEST_PROXY_HOST
-    assert _rhsm_value("server", "proxy_port") == TEST_PROXY_PORT
-    assert _rhsm_value("server", "proxy_user") == TEST_PROXY_USERNAME
-    assert _rhsm_value("server", "proxy_password") == TEST_PROXY_PASSWORD
-    assert _rhsm_value("server", "no_proxy") == TEST_PROXY_NO_PROXY
+    assert RHSM_CONF.read_bytes() == before
     assert not rhc.is_registered
 
 
@@ -671,9 +715,10 @@ def test_legacy_and_default_values_are_not_written_back(
     :id: a4d7e1b3-6c20-4f85-9d3a-2b7e0c4f9618
     :title: Legacy and default values are not written back
     :description:
-        Values available only from rhsm.conf or compiled defaults are fallback
-        inputs. Neither write-triggering command may write those values back
-        unless rhc.conf explicitly sets them.
+        Values available only from rhsm.conf or compiled defaults are
+        fallback inputs. Only ``rhc connect`` writes explicit rhc.conf
+        values back; neither it nor ``rhc configure features enable`` may
+        write fallback values.
     :parametrized: yes
     :tags: Tier 1
     :steps:
@@ -727,73 +772,16 @@ def test_legacy_and_default_values_are_not_written_back(
     assert not rhc.is_registered
 
 
-@pytest.mark.tier2
-def test_features_enable_write_failure_preserves_rhsm_conf(
-    rhc, restored_rhc_configuration,
-):
-    """
-    :id: b5e8f2c4-7d31-4096-ae4c-3b8f1d6a2759
-    :title: Failed rhsm.conf update preserves the original file
-    :description:
-        Mark rhsm.conf immutable to force subscription-manager's write to
-        fail. rhc must return an actionable error, keep the original bytes,
-        and avoid proceeding to registration.
-    :tags: Tier 2
-    :steps:
-        1. Disconnect and configure an explicit subscriptions URI.
-        2. Mark rhsm.conf immutable and run features enable.
-        3. Clear the immutable flag and check the error and original file.
-    :expectedresults:
-        1. The test has a valid rhsm.conf and explicit write-back setting.
-        2. The write fails before registration.
-        3. rhc reports a write error, the file is unchanged, and the system
-           remains unregistered.
-    """
-    _disconnect(rhc)
-    RHC_CONF.parent.mkdir(parents=True, exist_ok=True)
-    RHC_CONF.write_text(
-        f"[api.subscriptions]\nuri = \"{SATELLITE_SUBSCRIPTIONS_URI}\"\n"
-    )
-    original = RHSM_CONF.read_bytes()
-    try:
-        immutable = subprocess.run(
-            ["chattr", "+i", str(RHSM_CONF)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except FileNotFoundError:
-        pytest.skip("chattr is unavailable")
-    if immutable.returncode != 0:
-        pytest.skip(f"filesystem cannot set immutable flag: {immutable.stderr.strip()}")
-
-    try:
-        result = rhc.run("configure", "features", "enable", "content", check=False)
-    finally:
-        cleared = subprocess.run(
-            ["chattr", "-i", str(RHSM_CONF)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert cleared.returncode == 0, cleared.stderr
-
-    combined = result.stdout + result.stderr
-    assert result.returncode == EXIT_CODE_SOFTWARE, combined
-    assert "rhsm.conf" in combined
-    assert RHSM_CONF.read_bytes() == original
-    assert not rhc.is_registered
-
-
 @pytest.mark.tier1
-def test_features_enable_invalid_rpm_content_uri_fails(rhc, restored_rhc_configuration):
+def test_features_enable_ignores_invalid_rpm_content_uri(rhc, restored_rhc_configuration):
     """
     :id: 6d1b8e45-2a73-4c09-8f16-5e9a0b3c7d22
-    :title: features enable fails before Config.Set when the RPM content URI is unusable
+    :title: features enable accepts an unusable RPM content URI
     :description:
-        ``rhc configure features enable`` on an unregistered system returns
-        a software error for an explicit RPM content URI with no scheme and
-        does not change rhsm.conf.
+        ``rhc configure features enable`` does not translate rhc.conf into
+        rhsm.conf, so an explicit RPM content URI with no scheme is neither
+        validated nor rejected. The command succeeds and leaves rhsm.conf
+        unchanged; ``rhc connect`` still rejects the same file.
     :tags: Tier 1
     :steps:
         1. Disconnect.
@@ -802,8 +790,8 @@ def test_features_enable_invalid_rpm_content_uri_fails(rhc, restored_rhc_configu
     :expectedresults:
         1. The system is not registered.
         2. rhc.conf contains the URI with no scheme.
-        3. The command exits 70, rhsm.conf is unchanged, and the system
-           is still not registered.
+        3. The command succeeds, rhsm.conf is unchanged, and the system is
+           still not registered.
     """
     _disconnect(rhc)
     before = RHSM_CONF.read_bytes()
@@ -813,7 +801,6 @@ def test_features_enable_invalid_rpm_content_uri_fails(rhc, restored_rhc_configu
     res = rhc.run("configure", "features", "enable", "content", check=False)
 
     combined = res.stdout + res.stderr
-    assert res.returncode == EXIT_CODE_SOFTWARE, combined
-    assert "api.rpm-content.uri" in combined
+    assert res.returncode == 0, combined
     assert RHSM_CONF.read_bytes() == before
     assert not rhc.is_registered
