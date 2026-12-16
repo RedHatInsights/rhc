@@ -118,7 +118,7 @@ RHSM_BASE_CA_DIR = "/opt/rhsm"
 RHSM_INTERPOLATED_CA_DIR = f"{RHSM_BASE_CA_DIR}/ca"
 RHSM_INTERPOLATED_CA_PATH = f"{RHSM_INTERPOLATED_CA_DIR}/katello-server-ca.pem"
 RHSM_LITERAL_PROXY_USER = "proxy#user"
-RHSM_LITERAL_PROXY_PASSWORD = "semi;colon#tail"
+RHSM_LITERAL_PROXY_PASSWORD = "semi;colon#tail"  # notsecret
 RHSM_LITERAL_NO_PROXY = "localhost;example.com"
 TEST_PROXY_URI = "https://proxy.example.com:3128"
 TEST_PROXY_HOST = "proxy.example.com"
@@ -131,15 +131,15 @@ LEGACY_RHSM_PROXY_HOST = "legacy-proxy.example.com"
 LEGACY_RHSM_PROXY_PORT = "3128"
 UNRESOLVABLE_LEGACY_PROXY_HOST = "legacy-proxy.example.invalid"
 LEGACY_RHSM_PROXY_USERNAME = "legacy-proxy-user"
-LEGACY_RHSM_PROXY_PASSWORD = "legacy-proxy-password"
+LEGACY_RHSM_PROXY_PASSWORD = "legacy-proxy-password"  # notsecret
 LEGACY_RHSM_NO_PROXY = "localhost,.legacy.example.com"
 EXPLICIT_TEST_PROXY_URI = "http://explicit-proxy.example.com:8080"
 TEST_PROXY_USERNAME = "proxy#user"
-TEST_PROXY_PASSWORD = "semi;colon"
+TEST_PROXY_PASSWORD = "semi;colon"  # notsecret
 TEST_PROXY_NO_PROXY = "localhost,.example.com"
 INVALID_PROXY_URI = "http://proxy.example.invalid:bad port"
 INVALID_PROXY_USERNAME = "rhc-proxy-user-must-not-leak"
-INVALID_PROXY_PASSWORD = "rhc-proxy-password-must-not-leak"
+INVALID_PROXY_PASSWORD = "rhc-proxy-password-must-not-leak"  # notsecret
 
 # ---------------------------------------------------------------------------
 # Mock collector exit code
@@ -149,4 +149,4 @@ EXIT_CODE_MOCK_MINIMAL_COLLECTOR_EXECUTABLE = 42
 # ---------------------------------------------------------------------------
 # Test data
 # ---------------------------------------------------------------------------
-INVALID_CREDENTIAL = "xpto123"
+INVALID_CREDENTIAL = "xpto123"  # notsecret
