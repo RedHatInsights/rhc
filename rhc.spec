@@ -6,6 +6,12 @@
 %bcond_with rhcd_compat
 %endif
 %bcond_without check
+%if (0%{?rhel} && 0%{?rhel} < 11) || (0%{?fedora} && 0%{?fedora} < 46)
+# Require Yggdrasil and its integrations in select versions.
+%bcond_without yggdrasil
+%else
+%bcond_with yggdrasil
+%endif
 
 # https://github.com/redhatinsights/rhc
 %global goipath         github.com/redhatinsights/rhc
@@ -46,7 +52,9 @@ Recommends:         insights-client
 
 Requires:           %{name}-server = %{epoch}:%{version}-%{release}
 Requires:           subscription-manager
+%if %{with yggdrasil}
 Requires:           yggdrasil >= 0.4
+%endif
 %if 0%{?rhel} && 0%{?rhel} < 11
 Requires:           yggdrasil-worker-package-manager
 %endif
@@ -166,7 +174,9 @@ install -m 0755 -vd                     %{buildroot}%{_mandir}/man1
 install -m 0644 -vp rhc.1               %{buildroot}%{_mandir}/man1/rhc.1
 # Systemd files
 install -m 0755 -vd                     %{buildroot}%{_unitdir}
+%if %{with yggdrasil}
 install -m 0644 -vp data/systemd/rhc-canonical-facts.*  %{buildroot}%{_unitdir}/
+%endif
 install -m 0644 -vp data/systemd/rhc-server.service  %{buildroot}%{_unitdir}/
 install -m 0644 -vp data/systemd/rhc-server.socket   %{buildroot}%{_unitdir}/
 install -m 0644 -vp data/systemd/rhc-collector-com.redhat.minimal.*  %{buildroot}%{_unitdir}/
@@ -214,7 +224,9 @@ fi
 %endif
 
 %post
+%if %{with yggdrasil}
 %systemd_post rhc-canonical-facts.timer
+%endif
 %systemd_post rhc-collector-com.redhat.minimal.timer
 %tmpfiles_create rhc.conf
 
@@ -236,12 +248,14 @@ if [ -d "$store_root/targeted/active" ]; then
         /usr/sbin/semanage permissive --noreload --add rhcd_t || true
     fi
 fi
+%if %{with yggdrasil}
 if [ $1 -eq 1 ]; then
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload
         systemctl start rhc-canonical-facts.timer
     fi
 fi
+%endif
 if [ $1 -eq 2 ] && [ -f /etc/yggdrasil/config.toml.migrated ]; then
     sed -E 's#^broker( ?=)#server\1#' /etc/yggdrasil/config.toml.migrated > /etc/yggdrasil/config.toml
     echo 'facts-file = "/var/lib/yggdrasil/canonical-facts.json"' >> /etc/yggdrasil/config.toml
@@ -250,11 +264,15 @@ fi
 %endif
 
 %preun
+%if %{with yggdrasil}
 %systemd_preun rhc-canonical-facts.timer
+%endif
 %systemd_preun rhc-collector-com.redhat.minimal.timer
 
 %postun
+%if %{with yggdrasil}
 %systemd_postun_with_restart rhc-canonical-facts.timer
+%endif
 %systemd_postun_with_restart rhc-collector-com.redhat.minimal.timer
 
 %if %{with rhcd_compat}
@@ -325,7 +343,9 @@ fi
 # Man page
 %{_mandir}/man1/*
 # Systemd
+%if %{with yggdrasil}
 %{_unitdir}/rhc-canonical-facts.*
+%endif
 %{_unitdir}/rhc-collector-com.redhat.minimal.*
 # Configuration
 %attr(0755,root,root) %dir %{_sysconfdir}/%{name}/
