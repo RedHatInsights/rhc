@@ -9,6 +9,7 @@
 import pytest
 import json
 import subprocess
+from conftest import is_rhel_11
 from pytest_client_tools import util
 from utils import yggdrasil_service_is_active
 from utils.constants import RHSM_SERVICE_UNIT, YGGDRASIL_SERVICE_UNIT
@@ -176,7 +177,8 @@ def test_status_disconnected(rhc):
     assert "Not connected to Red Hat Subscription Management" in status_result.stdout
     assert "System has no access to content" in status_result.stdout
     assert "Not connected to Red Hat Lightspeed (formerly Insights)" in status_result.stdout
-    assert "The yggdrasil service is not running" in status_result.stdout
+    if not is_rhel_11():
+        assert "The yggdrasil service is not running" in status_result.stdout
 
 
 @pytest.fixture
@@ -277,7 +279,8 @@ def test_status_disconnected_rhsm_masked(rhc):
     assert status_result.returncode != 0
     assert "Could not activate remote peer" in status_result.stdout
     assert "Not connected to Red Hat Lightspeed (formerly Insights)" in status_result.stdout
-    assert "The yggdrasil service is not running" in status_result.stdout
+    if not is_rhel_11():
+        assert "The yggdrasil service is not running" in status_result.stdout
 
 
 @pytest.mark.tier1

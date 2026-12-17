@@ -51,6 +51,38 @@ def is_bootc_system():
         return False
 
 
+@lru_cache()
+def is_rhel_11():
+    """Check if the system is RHEL 11 or its upstream equivalents."""
+    os_release: str = ""
+    try:
+        with open("/usr/lib/os-release", "r") as f:
+            os_release = f.read()
+    except Exception:
+        return False
+
+    os_info = {}
+    for line in os_release.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os_info[key.strip()] = value.strip().strip('"\'')
+
+    name = os_info.get("ID", "").lower()
+    version_id = os_info.get("VERSION_ID", "")
+    try:
+        major_version = int(version_id.split(".", 1)[0])
+    except ValueError:
+        return False
+
+    if name in ("rhel", "centos"):
+        return major_version > 10
+    if name == "fedora":
+        return major_version > 45
+    return False
+
+
 @pytest.fixture
 def writable_collector_dirs():
     """
