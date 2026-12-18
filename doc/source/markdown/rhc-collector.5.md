@@ -35,7 +35,7 @@ Each data collector is an executable shipped as part of an RPM package. Collecto
 
 ## Identification
 
-Each collector has a unique ID in reverse-domain notation (e.g., **com.redhat.minimal**, **org.foreman**). The ID must match the regular expression **^[a-z0-9]+\.[a-z0-9]+(\.[a-z0-9]+)*$**.
+Each collector has a unique ID in reverse-domain notation (e.g., **com.redhat.minimal**, **org.foreman**). The ID must match the regular expression `^[a-z0-9]+\.[a-z0-9]+(\.[a-z0-9]+)*$`.
 
 ## Executable
 

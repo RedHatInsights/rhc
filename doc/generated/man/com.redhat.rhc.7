@@ -1,0 +1,215 @@
+.nh
+.TH com.redhat.rhc 7
+
+.SH NAME
+com.redhat.rhc \- Varlink API provided by rhc-server
+
+
+.SH SYNOPSIS
+.EX
+varlinkctl call unix:/run/rhc/com.redhat.rhc INTERFACE.METHOD '{ARGUMENTS}'
+.EE
+
+
+.SH DESCRIPTION
+\fBrhc-server\fP exposes a set of Varlink interfaces on a Unix domain socket at \fB/run/rhc/com.redhat.rhc\fP\&. These interfaces allow local programs to query data collectors without requiring direct access to the \fBrhc\fP CLI.
+
+.PP
+The service is managed by systemd. The socket unit \fBrhc-server.socket\fP supports socket activation: first Varlink call to the socket starts \fBrhc-server.service\fP automatically if it is not already running.
+
+.SH Connecting to the service
+All methods are called over the Unix domain socket using the \fBvarlinkctl\fP(1) tool or any Varlink-compatible client. The socket address is:
+
+.EX
+unix:/run/rhc/com.redhat.rhc
+.EE
+
+.PP
+To introspect the full list of interfaces provided by the running service:
+
+.EX
+varlinkctl introspect unix:/run/rhc/com.redhat.rhc
+.EE
+
+.PP
+To introspect a specific interface:
+
+.EX
+varlinkctl introspect unix:/run/rhc/com.redhat.rhc com.redhat.rhc.collector
+.EE
+
+
+.SH INTERFACES
+The following Varlink interfaces are served on the socket:
+.IP \(bu 2
+\fBcom.redhat.rhc.collector\fP - Query registered data collectors.
+
+
+.SH INTERFACE com.redhat.rhc.collector
+Query data collectors registered with \fBrhc-server\fP\&. This interface does not require the system to be registered.
+
+.SH Types
+\fBCollectorInfo\fP
+
+.PP
+Detailed information about a single collector.
+
+.EX
+type CollectorInfo (
+    id: string,
+    name: string,
+    feature: ?string,
+    last_run: ?int,
+    next_run: ?int,
+    config_path: string,
+    service_name: string,
+    timer_name: string
+)
+.EE
+
+.IP \(bu 2
+\fBid\fP - Unique collector identifier in reverse-domain notation (e.g. \fIcom.redhat.minimal\fP).
+.IP \(bu 2
+\fBname\fP - Human-readable name of the collector.
+.IP \(bu 2
+\fBfeature\fP - The feature gate this collector belongs to (e.g. \fIanalytics\fP), or null if none.
+.IP \(bu 2
+\fBlast_run\fP - Unix timestamp of the last completed run, or null if the collector has not run yet.
+.IP \(bu 2
+\fBnext_run\fP - Unix timestamp of the next scheduled run from the systemd timer, or null if not scheduled.
+.IP \(bu 2
+\fBconfig_path\fP - Absolute path to the collector TOML configuration file.
+.IP \(bu 2
+\fBservice_name\fP - Name of the systemd service unit for this collector.
+.IP \(bu 2
+\fBtimer_name\fP - Name of the systemd timer unit for this collector.
+
+.SH Methods
+\fBList() -> (collectors: []CollectorInfo)\fP
+
+.PP
+Return all registered collectors with full details.
+
+.EX
+$ varlinkctl call unix:/run/rhc/com.redhat.rhc \\
+    com.redhat.rhc.collector.List '{}'
+.EE
+
+.PP
+Example response:
+
+.EX
+{
+    "collectors" : [
+        {
+            "config_path" : "/usr/lib/rhc/collectors/com.redhat.minimal.toml",
+            "feature" : "analytics",
+            "id" : "com.redhat.minimal",
+            "name" : "Minimal Host Inventory Collector",
+            "service_name" : "rhc-collector-com.redhat.minimal.service",
+            "timer_name" : "rhc-collector-com.redhat.minimal.timer"
+        }
+    ]
+}
+.EE
+
+.PP
+\fBInfo(id: string) -> (info: CollectorInfo)\fP
+
+.PP
+Return detailed information about a single collector identified by \fBid\fP\&.
+
+.EX
+$ varlinkctl call unix:/run/rhc/com.redhat.rhc \\
+    com.redhat.rhc.collector.Info '{"id": "com.redhat.minimal"}'
+.EE
+
+.PP
+Example response:
+
+.EX
+{
+    "info" : {
+        "config_path" : "/usr/lib/rhc/collectors/com.redhat.minimal.toml",
+        "feature" : "analytics",
+        "id" : "com.redhat.minimal",
+        "name" : "Minimal Host Inventory Collector",
+        "service_name" : "rhc-collector-com.redhat.minimal.service",
+        "timer_name" : "rhc-collector-com.redhat.minimal.timer"
+    }
+}
+.EE
+
+.SH Errors
+.TP
+\fBInvalidParameter(parameter: string)\fP
+Returned by \fBInfo\fP when a parameter value is invalid (e.g. malformed collector ID).
+
+.TP
+\fBNoSuchCollector(id: string)\fP
+Returned by \fBInfo\fP when no collector with the given \fBid\fP exists.
+
+
+.SH SOCKET ACTIVATION
+The \fBrhc-server.socket\fP systemd unit listens on \fB/run/rhc/com.redhat.rhc\fP and starts \fBrhc-server.service\fP on demand when a client connects.
+
+.PP
+The \fBrhc-server\fP package enables and starts \fBrhc-server.socket\fP automatically, so socket activation works out of the box with no manual setup:
+.IP \(bu 2
+On \fBinitial install\fP, the package preset enables the socket and the install scriptlet starts it immediately.
+.IP \(bu 2
+On \fBupgrade\fP, an already-enabled socket is started if it is not currently active. This also covers upgrades from older \fBrhc\fP versions that predate the \fBrhc-server\fP package: that package is installed fresh, the preset enables the socket, and the scriptlet starts it.
+
+.PP
+If socket activation was previously disabled, it can be re-enabled manually:
+
+.EX
+# systemctl enable --now rhc-server.socket
+.EE
+
+.PP
+To verify the socket is listening:
+
+.EX
+$ systemctl status rhc-server.socket
+.EE
+
+.PP
+To check if the service is running:
+
+.EX
+$ systemctl status rhc-server.service
+.EE
+
+.PP
+If the socket is disabled, \fBrhc\fP CLI commands that depend on the service will fail with an error suggesting to restart the socket:
+
+.EX
+# systemctl restart rhc-server.socket
+.EE
+
+
+.SH FILES
+.TP
+\fB/run/rhc/com.redhat.rhc\fP
+Unix domain socket for the Varlink service, owned and only connectable by root (0600).
+
+.TP
+\fB/run/rhc/rhc-server.pid\fP
+PID file ensuring only one instance of \fBrhc-server\fP runs at a time.
+
+.TP
+\fB/usr/libexec/rhc/rhc-server\fP
+The \fBrhc-server\fP binary.
+
+.TP
+\fB/usr/lib/systemd/system/rhc-server.service\fP
+Systemd service unit for \fBrhc-server\fP\&.
+
+.TP
+\fB/usr/lib/systemd/system/rhc-server.socket\fP
+Systemd socket unit for Varlink socket activation.
+
+
+.SH SEE ALSO
+\fBrhc(1)\fP, \fBrhc-collector(5)\fP, \fBrhc-collector(8)\fP, \fBvarlinkctl(1)\fP, \fBsystemctl(1)\fP

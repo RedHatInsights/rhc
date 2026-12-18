@@ -6,6 +6,7 @@ VERSION := $(shell rpmspec rhc.spec --query --srpm --queryformat '%{version}')
 endif
 LDFLAGS := -ldflags "-X github.com/redhatinsights/rhc/pkg/version.Version=$(VERSION)"
 GO_BUILD := go build $(LDFLAGS)
+MD2MAN := go-md2man
 RPMBUILD_CHECK_OPTION := $(if $(filter 1,$(NOCHECK)),--without check)
 
 # The 'build' target is not used during downstream packaging; it is present for upstream development purposes.
@@ -41,6 +42,13 @@ srpm: archive archive-deps
 rpm: srpm
 	rpmbuild $(RPMBUILD_CHECK_OPTION) --define "_sourcedir $$(pwd)" -bb rhc.spec
 
+.PHONY: man
+man:
+	mkdir -p doc/generated/man
+	for md in doc/source/markdown/*.md; do \
+		$(MD2MAN) -in "$$md" -out "doc/generated/man/$$(basename "$$md" .md)"; \
+	done
+
 # The 'clean' target removes build artifacts.
 .PHONY: clean
 clean:
@@ -51,3 +59,4 @@ clean:
 	rm -f rhc-*.tar*
 	rm -rf vendor/
 	rm -rf x86_64/
+	rm -rf doc/generated/man/

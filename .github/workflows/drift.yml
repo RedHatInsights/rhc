@@ -1,0 +1,78 @@
+name: Drift
+
+on:
+  pull_request:
+    paths:
+      - "doc/source/markdown/**"
+      - "doc/generated/man/**"
+      - "varlink/**"
+      - "Makefile"
+      - ".github/workflows/drift.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check-man-pages:
+    name: Check generated man pages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      - name: Set up go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "stable"
+      - name: Install go-md2man
+        run: |
+          go install github.com/cpuguy83/go-md2man/v2@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Generate man pages
+        run: make man
+      - name: Check generated man pages are up to date
+        run: |
+          git add --intent-to-add doc/generated/man
+          if ! git diff --exit-code --stat -- doc/generated/man; then
+            echo "Generated man pages in doc/generated/man are out of date."
+            echo "Run 'make man' and commit the result."
+            exit 1
+          fi
+
+  check-varlink:
+    name: Check generated Varlink Go files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      - name: Set up go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "stable"
+      # -mod=mod lets 'go run' resolve varlinkgen's own dependencies
+      # (github.com/dave/jennifer), which are not part of this module's
+      # go.sum.
+      - name: Generate varlink Go files
+        run: GOFLAGS=-mod=mod go generate ./varlink/...
+      - name: Check generated varlink Go files are up to date
+        run: |
+          if ! git diff --exit-code --stat -- varlink/; then
+            echo "Generated Go files in varlink/*/ are out of date."
+            echo "Run 'go generate ./varlink/...' and commit the result."
+            exit 1
+          fi

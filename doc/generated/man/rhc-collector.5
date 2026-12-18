@@ -1,0 +1,153 @@
+.nh
+.TH rhc-collector 5
+
+.SH NAME
+rhc-collector \- execute a data collector and upload its archive
+
+
+.SH SYNOPSIS
+.EX
+/usr/libexec/rhc/rhc-collector run COLLECTOR
+.EE
+
+
+.SH DESCRIPTION
+\fBrhc-collector\fP is the binary responsible for executing a data collector, compressing the collected data into an archive, and uploading it to Red Hat's Ingress service. It is normally invoked by systemd service units and not run directly by users.
+
+.PP
+The binary performs the following steps for a given collector:
+.IP "  1." 5
+Loads the collector configuration from \fB/usr/lib/rhc/collectors/\fP\fICOLLECTOR\fP\fB\&.toml\fP\&.
+.IP "  2." 5
+Creates a private temporary workspace at \fB/var/tmp/rhc-*/\fR\&.
+.IP "  3." 5
+Executes the collector binary at \fB/usr/libexec/rhc/collectors/\fP\fICOLLECTOR\fP with the \fBcollect\fP subcommand, using the workspace's \fBworkdir\fP directory as the working directory.
+.IP "  4." 5
+If the collector exits with a non-zero status, the workspace is removed and \fBrhc-collector\fP exits with an error.
+.IP "  5." 5
+Compresses the working directory into a \fB\&.tar.xz\fP archive in the workspace.
+.IP "  6." 5
+Uploads the archive to the Ingress service.
+.IP "  7." 5
+Removes the workspace and its contents.
+
+
+.SH COMMANDS
+.TP
+\fBrun\fP \fICOLLECTOR\fP
+Execute the full collection workflow for the specified collector (load configuration, create temporary directory, run the collector, compress, upload, clean up).
+
+
+.SH COLLECTOR API
+Each data collector is an executable shipped as part of an RPM package. Collectors must conform to the following API contract.
+
+.SH Identification
+Each collector has a unique ID in reverse-domain notation (e.g., \fBcom.redhat.minimal\fP, \fBorg.foreman\fP). The ID must match the regular expression \fB^[a-z0-9]+\\.[a-z0-9]+(\\.[a-z0-9]+)*$\fR\&.
+
+.SH Executable
+The collector executable must be installed at \fB/usr/libexec/rhc/collectors/\fP\fICOLLECTOR\fP\&. It must implement a \fBcollect\fP subcommand that writes collected data into the current working directory.
+
+.PP
+The collector must not perform any network communication or upload. It only collects data into the working directory; \fBrhc-collector\fP handles compression and upload.
+
+.PP
+When invoked directly (\fB/path/to/COLLECTOR collect\fR), the binary saves its data to the current working directory. It is usually picked up by \fBrhc-collector\fR to be compressed and uploaded, but when run manually, it allows for manual inspection of the payload without uploading it anywhere.
+
+.SS SELinux confinement
+Third-party collectors that do not ship their own SELinux policy run under the \fBrhc_collector_plugin_t\fP domain. This domain enforces the no-network contract above and additionally denies execution of system binaries and interpreters (\fBcorecmd_exec_bin\fP, \fBcorecmd_exec_shell\fP are not granted). As a result, interpreted collectors using a shebang (e.g. \fB#!/usr/bin/python\fP, \fB#!/bin/bash\fP) will be denied execution of the interpreter binary.
+
+.PP
+Compiled, statically-linked collectors work under this fallback domain without additional policy. Interpreted collectors, or any collector requiring network, credentials, or additional privileges, must ship their own SELinux exec type and domain. See \fBselinux/rhc.te\fP and \fBselinux/rhc.if\fP for the pattern used by \fBcom.redhat.minimal\fP\&.
+
+.SH Configuration file
+Each collector must ship a TOML configuration file at \fB/usr/lib/rhc/collectors/\fP\fICOLLECTOR\fP\fB\&.toml\fP with the following structure:
+
+.EX
+[meta]
+name = "Minimal Host Inventory Collector"
+feature = "analytics"
+type = "ingress"
+
+[systemd]
+service = "rhc-collector-com.redhat.minimal.service"
+timer = "rhc-collector-com.redhat.minimal.timer"
+
+[ingress]
+user = "root"
+group = "root"
+content_type = "application/vnd.redhat.advisor.minimal"
+.EE
+
+.SS meta section
+.TP
+\fBmeta.name\fP (required)
+Human-readable name of the collector.
+
+.TP
+\fBmeta.feature\fP (optional)
+Reserved for future use. Only \fB"analytics"\fP value is supported.
+
+.TP
+\fBmeta.type\fP (required)
+Must be set to \fB"ingress"\fP for data collectors that use the standard upload workflow.
+
+.SS systemd section
+.TP
+\fBsystemd.service\fP (required)
+Name of the systemd service unit that runs this collector (e.g., \fB"rhc-collector-com.redhat.minimal.service"\fP or \fB"insights-core.service"\fP). Must be a valid systemd unit name ending in \fB\&.service\fP\&.
+
+.TP
+\fBsystemd.timer\fP (required)
+Name of the systemd timer unit that schedules this collector (e.g., \fB"rhc-collector-com.redhat.minimal.timer"\fP or \fB"insights-core.timer"\fP). Must be a valid systemd unit name ending in \fB\&.timer\fP\&.
+
+.SS ingress section
+.TP
+\fBingress.user\fP (optional)
+System user under which the collector runs. Defaults to \fB"root"\fP\&.
+
+.TP
+\fBingress.group\fP (optional)
+System group under which the collector runs. Defaults to \fB"root"\fP\&.
+
+.TP
+\fBingress.content_type\fP (required)
+MIME content type used when uploading the archive to the Ingress service (e.g., \fB"application/vnd.redhat.advisor.minimal"\fP).
+
+.SH systemd units
+Each collector must ship a systemd service and timer unit. Unit names are declared in the collector TOML \fB[systemd]\fP section and may use any valid systemd unit name (see \fBsystemd.unit(5)\fP). A common convention is \fBrhc-collector-\fP\fICOLLECTOR\fP\fB\&.service\fP / \fB\&.timer\fP, but other names are allowed when a collector shares units across products or RHEL major versions.
+
+.PP
+The service unit invokes \fB/usr/libexec/rhc/rhc-collector run\fP \fICOLLECTOR\fP\&.
+
+
+.SH FILES
+.TP
+\fB/usr/libexec/rhc/rhc-collector\fP
+The rhc-collector binary.
+
+.TP
+\fB/usr/libexec/rhc/collectors/\fP
+Directory containing collector executables. Each file name matches the collector ID.
+
+.TP
+\fB/usr/lib/rhc/collectors/\fP
+Directory containing collector TOML configuration files.
+
+.TP
+\fB/var/tmp/rhc-*/\fP
+Temporary workspace created for each collection and removed afterward.
+
+.TP
+\fB/var/cache/rhc/collectors/\fP
+Directory containing cached execution data (start time, finish time, exit code) in JSON format.
+
+
+.SH EXIT STATUS
+\fB0\fP: Collection and upload completed successfully.
+
+.PP
+\fBNon-zero\fP: An error occurred.
+
+
+.SH SEE ALSO
+\fBrhc(1)\fP, \fBrhc-collector(8)\fP, \fBrhc-connect(8)\fP
