@@ -43,6 +43,8 @@ The collector executable must be installed at **/usr/libexec/rhc/collectors/**_C
 
 The collector must not perform any network communication or upload. It only collects data into the working directory; **rhc-collector** handles compression and upload.
 
+When invoked directly (`/path/to/COLLECTOR collect`), the binary saves its data to the current working directory. It is usually picked up by `rhc-collector` to be compressed and uploaded, but when run manually, it allows for manual inspection of the payload without uploading it anywhere.
+
 ### SELinux confinement
 
 Third-party collectors that do not ship their own SELinux policy run under the **rhc_collector_plugin_t** domain. This domain enforces the no-network contract above and additionally denies execution of system binaries and interpreters (**corecmd_exec_bin**, **corecmd_exec_shell** are not granted). As a result, interpreted collectors using a shebang (e.g. **#!/usr/bin/python**, **#!/bin/bash**) will be denied execution of the interpreter binary.
