@@ -137,9 +137,6 @@ export GO_LDFLAGS="-X github.com/redhatinsights/rhc/pkg/version.Version=%{versio
 %gobuild -o %{gobuilddir}/bin/rhc-collector %{goipath}/cmd/rhc-collector
 %gobuild -o %{gobuilddir}/bin/com.redhat.minimal %{goipath}/cmd/minimal-collector
 
-# Generate man page
-%{gobuilddir}/bin/rhc --generate-man-page > rhc.1
-
 # SELinux policy module for the rhc-selinux subpackage (in-tree selinux/).
 make -C selinux -f %{_datadir}/selinux/devel/Makefile %{selinux_modulename}.pp
 bzip2 -9 selinux/%{selinux_modulename}.pp
@@ -169,9 +166,11 @@ install -m 0755 -vd                     %{buildroot}%{_libexecdir}/%{name}/colle
 # Logrotate
 install -m 0755 -vd                     %{buildroot}%{_sysconfdir}/logrotate.d/
 install -m 0644 -vp data/logrotate.d/rhc %{buildroot}%{_sysconfdir}/logrotate.d/rhc
-# Man page
-install -m 0755 -vd                     %{buildroot}%{_mandir}/man1
-install -m 0644 -vp rhc.1               %{buildroot}%{_mandir}/man1/rhc.1
+# Man pages
+for page in doc/generated/man/*; do
+    install -m 0755 -vd                "%{buildroot}%{_mandir}/man${page##*.}"
+    install -m 0644 -vp "$page"        "%{buildroot}%{_mandir}/man${page##*.}/"
+done
 # Systemd files
 install -m 0755 -vd                     %{buildroot}%{_unitdir}
 %if %{with yggdrasil}
@@ -340,8 +339,8 @@ fi
 %{_libexecdir}/%{name}/rhc-collector
 # Bash completion
 %{bash_completions_dir}/%{name}
-# Man page
-%{_mandir}/man1/*
+# Man pages
+%{_mandir}/man*/*
 # Systemd
 %if %{with yggdrasil}
 %{_unitdir}/rhc-canonical-facts.*

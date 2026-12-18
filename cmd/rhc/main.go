@@ -11,7 +11,6 @@ import (
 	"github.com/pelletier/go-toml"
 	altsrc "github.com/urfave/cli-altsrc/v3"
 	altsrctoml "github.com/urfave/cli-altsrc/v3/toml"
-	docs "github.com/urfave/cli-docs/v3"
 	"github.com/urfave/cli/v3"
 
 	"github.com/redhatinsights/rhc/pkg/exitcode"
@@ -39,20 +38,7 @@ var conf Conf
 
 // mainAction is triggered in the case, when no sub-command is specified
 func mainAction(ctx context.Context, cmd *cli.Command) error {
-	type GenerationFunc func(*cli.Command) (string, error)
-	var generationFunc GenerationFunc
-	if cmd.Bool("generate-man-page") {
-		generationFunc = docs.ToMan
-	} else if cmd.Bool("generate-markdown") {
-		generationFunc = docs.ToMarkdown
-	} else {
-		cli.ShowAppHelpAndExit(cmd, 0)
-	}
-	data, err := generationFunc(cmd.Root())
-	if err != nil {
-		return cli.Exit(err, exitcode.Err)
-	}
-	fmt.Println(data)
+	cli.ShowAppHelpAndExit(cmd, 0)
 	return nil
 }
 
@@ -130,18 +116,16 @@ func beforeAction(ctx context.Context, cmd *cli.Command) (context.Context, error
 		conf.LogLevel = slog.LevelInfo
 	}
 
-	if !cmd.Bool("generate-man-page") && !cmd.Bool("generate-markdown") {
-		configureFileLogging(conf.LogLevel)
+	configureFileLogging(conf.LogLevel)
 
-		// Log effective configuration (rhc.conf + rhsm.conf merge)
-		if cfg, err := rhcconf.Get(); err != nil {
-			slog.Warn("failed to load effective configuration", "error", err)
-		} else {
-			cfg.Log()
-		}
-
-		slog.Info(cmd.Root().Name+" started", "version", version.Version, "pid", os.Getpid())
+	// Log effective configuration (rhc.conf + rhsm.conf merge)
+	if cfg, err := rhcconf.Get(); err != nil {
+		slog.Warn("failed to load effective configuration", "error", err)
+	} else {
+		cfg.Log()
 	}
+
+	slog.Info(cmd.Root().Name+" started", "version", version.Version, "pid", os.Getpid())
 
 	// Set up standard output preference: colors, icons, etc.
 	configureUI(cmd)
@@ -191,14 +175,6 @@ func main() {
 	configSource := altsrc.NewStringPtrSourcer(&configFilePath)
 
 	app.Flags = []cli.Flag{
-		&cli.BoolFlag{
-			Name:   "generate-man-page",
-			Hidden: true,
-		},
-		&cli.BoolFlag{
-			Name:   "generate-markdown",
-			Hidden: true,
-		},
 		&cli.BoolFlag{
 			Name:    "no-color",
 			Hidden:  false,

@@ -1,0 +1,210 @@
+.nh
+.TH rhc-configure 8
+
+.SH NAME
+rhc-configure \- Configure RHC features before or after registration
+
+
+.SH SYNOPSIS
+.EX
+rhc configure features status
+rhc configure features enable FEATURE
+rhc configure features disable FEATURE
+.EE
+
+
+.SH DESCRIPTION
+The \fBrhc configure\fP command allows users to manage feature levels and individual features on a host, both before and after registration with Red Hat services. This provides a user-friendly abstraction for changing the host's connectivity level without requiring system re-registration.
+
+.PP
+Features can be managed independently, allowing users to enable or disable specific functionality such as content access, analytics data collection, and remote management capabilities.
+
+
+.SH FEATURES
+The following features are available for configuration:
+.TP
+\fBcontent\fP
+Content and repository configuration. This is the base feature that controls access to package repositories.
+
+.TP
+\fBanalytics\fP
+Red Hat Lightspeed data collection. Enables insights-client for system analytics and recommendations.
+
+.TP
+\fBremote-management\fP
+Red Hat Lightspeed remote management capabilities. Enables yggdrasil service for remote system management. Depends on the content and analytics features.
+
+
+.SH SUBCOMMANDS
+.TP
+\fBstatus\fP
+List all available features and their current configuration. When disconnected, the table shows PREFERENCE. When connected, the table shows STATE. DESCRIPTION is always included.
+
+.TP
+\fBenable\fP FEATURE
+Enable the specified feature. This sets the user preference and, if the system is already connected, activates the feature on the system. Dependencies are automatically enabled. Multiple features can be configured with a single command.
+
+.TP
+\fBdisable\fP FEATURE
+Disable the specified feature. This sets the user preference and, if the system is already connected, deactivates the feature on the system. Dependent features are automatically disabled. Multiple features can be configured with a single command.
+
+
+.SH FEATURE STATES
+The \fBstatus\fP subcommand shows one of two columns for each feature, depending on whether the system is connected to Red Hat:
+.TP
+\fBPREFERENCE\fP
+Shown when the system is disconnected. Indicates the user's saved preference on connect. \fBenable\fP indicates that the feature is included on connect, \fBskip\fP indicates the feature is excluded on connect.
+
+.TP
+\fBSTATE\fP
+Shown when the system is connected. Indicates the current system status. \fBenabled\fP indicates the feature is active and its services are running, \fBdisabled\fP indicates that the feature is disabled and its services are not running.
+
+
+.SH FEATURE DEPENDENCIES
+Features have the following dependency hierarchy:
+.IP \(bu 2
+\fBremote-management\fP requires \fBcontent\fP and \fBanalytics\fP
+.IP \(bu 2
+\fBanalytics\fP is an independent base feature and has no dependencies
+.IP \(bu 2
+\fBcontent\fP is an independent base feature and has no dependencies
+
+.PP
+When enabling a feature, the required dependencies are automatically enabled. When disabling a feature, the dependent features are automatically disabled.
+
+
+.SH PRE-REGISTRATION USAGE
+Before running \fBrhc connect\fP, you can configure feature preferences.
+
+.PP
+\fBNote:\fP The commands shown below are examples to demonstrate the functionality. Pre-configuring features is optional and not required for connecting to Red Hat services. You can run \fBrhc connect\fP directly without any prior configuration.
+
+.EX
+# rhc configure features status
+FEATURE            PREFERENCE  DESCRIPTION
+content            enable      Red Hat content management
+analytics          enable      Red Hat Lightspeed data collection
+remote-management  enable      Red Hat Lightspeed remote management
+
+# rhc configure features disable analytics
+During registration, 'remote-management' will not be enabled (depends on 'analytics').
+During registration, 'analytics' will not be enabled.
+
+# rhc connect
+.EE
+
+.PP
+When you subsequently run \fBrhc connect\fP, only the features marked with PREFERENCE \fBenable\fP are activated on connect.
+
+
+.SH POST-REGISTRATION USAGE
+After the system is connected, you can change features dynamically:
+
+.EX
+# rhc configure features status
+FEATURE            STATE    DESCRIPTION
+content            enabled  Red Hat content management
+analytics          enabled  Red Hat Lightspeed data collection
+remote-management  enabled  Red Hat Lightspeed remote management
+
+# rhc configure features disable analytics
+Feature 'remote-management' disabled (depends on 'analytics').
+Feature 'analytics' disabled.
+
+# rhc configure features enable analytics
+Feature 'analytics' enabled.
+.EE
+
+.PP
+Changes take effect immediately on the system by enabling or disabling the underlying services (rhsm, insights-client, yggdrasil).
+
+
+.SH CONFIGURATION FILE
+Feature preferences are stored in a configuration file at:
+
+.EX
+/var/lib/rhc/rhc-connect-features-prefs.json
+.EE
+
+.PP
+The file contains JSON booleans tracking connect-time feature preferences:
+
+.EX
+{
+    "analytics": true,
+    "content": false,
+    "remote-management": false
+}
+.EE
+
+.PP
+\fBtrue\fP means the feature is included on connect (shown as \fBenable\fP in \fBstatus\fP output); \fBfalse\fP means it is excluded (shown as \fBskip\fP in \fBstatus\fP output). Valid keys are \fBcontent\fP, \fBanalytics\fP, and \fBremote-management\fP\&.
+
+.PP
+The configuration file can be edited manually, though using \fBrhc configure\fP is recommended to ensure dependency consistency. If no preferences file exists, all features default to true (shown as \fBenable\fP in status output).
+
+
+.SH LIMITATIONS
+\fBrhc configure\fP performs a one-time configuration change and does not proactively monitor or correct feature states. If an underlying service (such as rhsm, insights-client or yggdrasil) crashes or is manually disabled, \fBrhc\fP will not automatically re-enable it.
+
+.PP
+The command cannot change the server a system is connected to (ConsoleDot vs Satellite) without re-registration. Use \fBrhc disconnect\fP and \fBrhc connect\fP for that purpose.
+
+
+.SH EXAMPLES
+\fBShow current feature configuration:\fP
+
+.EX
+rhc configure features status
+.EE
+
+.PP
+\fBDisable analytics before registration:\fP
+
+.EX
+rhc configure features disable analytics
+rhc connect
+.EE
+
+.PP
+\fBDisable content and analytics before registration:\fP
+
+.EX
+rhc configure features disable content analytics
+rhc connect
+.EE
+
+.PP
+\fBEnable content and analytics before registration:\fP
+
+.EX
+rhc configure features enable content analytics
+rhc connect
+.EE
+
+.PP
+\fBEnable remote management on a connected system:\fP
+
+.EX
+rhc configure features enable remote-management
+.EE
+
+.PP
+\fBDisable all optional features, keeping only content access:\fP
+
+.EX
+rhc configure features disable analytics
+.EE
+
+
+.SH EXIT STATUS
+\fB0\fP: Success
+
+.PP
+\fBNon-zero\fP: An error occurred. Common errors include:
+- Invalid feature name or wrong argument count provided
+- System permission errors when modifying configuration or services
+
+
+.SH SEE ALSO
+\fBrhc(1)\fP, \fBrhc-connect(8)\fP, \fBrhc-disconnect(8)\fP, \fBsubscription-manager(8)\fP, \fBinsights-client(8)\fP
