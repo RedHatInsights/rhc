@@ -7,6 +7,9 @@ prepare:
   - name: configure proxy for stage environment
     how: shell
     script: ./systemtest/configure_proxy_stage.py
+  - name: install RHC from Brew
+    how: shell
+    script: ./systemtest/install-rhc-from-brew.sh
 
 discover:
   how: fmf
