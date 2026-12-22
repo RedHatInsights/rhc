@@ -12,7 +12,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/urfave/cli/v2 v2.27.7
 	golang.org/x/sys v0.51.0
-	golang.org/x/term v0.48.0
+	golang.org/x/term v0.49.0
 )
 
 require (
