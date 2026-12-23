@@ -1,11 +1,30 @@
 #!/bin/bash
-set -euo pipefail
+set -euxo pipefail
 
-BREW_BUILD="rhc-0.3.19-1.el10"
+RHC_VERSION="0.3.19"
+BREW_BASE="https://download-01.beak-001.prod.iad2.dc.redhat.com/brewroot/vol/rhel-10/packages/rhc/${RHC_VERSION}/1.el10/x86_64"
 
-echo "Installing RHC from Brew build: ${BREW_BUILD}"
+RHC_RPM="${BREW_BASE}/rhc-${RHC_VERSION}-1.el10.x86_64.rpm"
+RHC_SERVER_RPM="${BREW_BASE}/rhc-server-${RHC_VERSION}-1.el10.x86_64.rpm"
 
-# Install the RPMs from the specified Brew build here.
+echo "Installing RHC ${RHC_VERSION} from Brew"
 
-rpm -q rhc
+dnf install -y \
+    "${RHC_RPM}" \
+    "${RHC_SERVER_RPM}"
+
+echo "Verifying installed packages"
+
+rpm -q rhc rhc-server
 rhc --version
+
+EXPECTED="rhc-${RHC_VERSION}-1.el10.x86_64"
+ACTUAL=$(rpm -q rhc)
+
+if [[ "${ACTUAL}" != "${EXPECTED}" ]]; then
+    echo "ERROR: Expected ${EXPECTED}, found ${ACTUAL}"
+    exit 1
+fi
+
+echo "Brew RHC installation successful"
+
